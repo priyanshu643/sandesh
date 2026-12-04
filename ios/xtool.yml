@@ -1,0 +1,5 @@
+version: 1
+bundleID: io.github.priyanshu643.Sandesh
+product: Sandesh
+infoPath: Info.plist
+iconPath: Icon.png

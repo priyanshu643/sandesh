@@ -1,8 +1,9 @@
 # Sandesh
 
-Chat and send files to people on the same Wi‑Fi. Nothing goes through the
-internet and there's no server or account. Sandesh opens instantly because
-your chats are files on your own disk.
+Chat, call and send files to people on the same Wi‑Fi. Nothing goes through
+the internet and there's no server or account. Sandesh opens instantly
+because your chats are files on your own disk. It runs on Linux (made for
+Omarchy) and on iPhone, and they all talk to each other.
 
 - **Just a name.** The first launch asks what friends should call you. Anyone
   on the same network who opens Sandesh shows up by name. Addresses are never
@@ -15,26 +16,33 @@ your chats are files on your own disk.
   game. They stream disk to disk as fast as the network allows, and a dropped
   connection picks up from the exact byte where it stopped. The **Files** tab
   shows live speed in MB/s and Mbps, plus time left.
+- **Groups.** Make a group, chat with everyone in it, and share files with
+  all of them at once. Each person gets them straight from you.
+- **Voice and video calls.** Call anyone on the network, straight between
+  the two devices, with no internet involved.
 - **Yours on disk.** Everything lives in `~/.local/share/sandesh`, and
   received files go to `~/Downloads/Sandesh`.
 - **Omarchy-native.** Follows the current theme live (colors, light or dark,
-  wallpaper, window rounding) and posts Omarchy notifications. Clicking one
-  opens that chat.
+  window rounding) and posts Omarchy notifications. Clicking one opens that
+  chat. The look is flat and quiet, in the style of Khata.
+- **Tells you about updates.** Twice a day Sandesh asks GitHub whether a newer
+  version is out, and says so once. That's the only thing it ever sends to the
+  internet; set `SANDESH_NO_UPDATE_CHECK=1` to turn it off.
 
 ## Screenshots
 
-![Chatting and offering a folder](docs/screenshot.png)
+![Chatting in a group](docs/screenshot.png)
 
 ## Install
 
 ### Omarchy / Arch Linux: ready-made package (easiest)
 
-1. Download `sandesh-0.1.0-2-x86_64.pkg.tar.zst` from the
+1. Download `sandesh-0.2.0-1-x86_64.pkg.tar.zst` from the
    [latest release](https://github.com/priyanshu643/sandesh/releases/latest).
 2. Install it from the folder you downloaded it to:
 
    ```sh
-   sudo pacman -U sandesh-0.1.0-2-x86_64.pkg.tar.zst
+   sudo pacman -U sandesh-0.2.0-1-x86_64.pkg.tar.zst
    ```
 
 3. Open **Sandesh** from the app launcher (`Super + Space` on Omarchy) and
@@ -54,8 +62,8 @@ asks for your password.
 
 ### Any other Linux distro, from source
 
-You need Qt 6 (base, declarative, wayland, imageformats), OpenSSL
-development files, and a C++17 compiler.
+You need Qt 6 (base, declarative, wayland, imageformats, multimedia),
+OpenSSL development files, and a C++17 compiler.
 
 ```sh
 git clone https://github.com/priyanshu643/sandesh
@@ -69,17 +77,41 @@ sudo make install
 
 1. Install Flatpak if you don't have it (`sudo pacman -S flatpak` on Arch,
    or see [flatpak.org/setup](https://flatpak.org/setup/)).
-2. Download `sandesh-0.1.0-x86_64.flatpak` from the
+2. Download `sandesh-0.2.0-x86_64.flatpak` from the
    [latest release](https://github.com/priyanshu643/sandesh/releases/latest).
 3. Install and open it:
 
    ```sh
-   flatpak install --user sandesh-0.1.0-x86_64.flatpak
+   flatpak install --user sandesh-0.2.0-x86_64.flatpak
    flatpak run io.github.priyanshu643.Sandesh
    ```
 
 If you already installed the Arch package, remove it first
 (`sudo pacman -R sandesh`) so the launcher doesn't show Sandesh twice.
+
+### iPhone
+
+The iPhone app is in [`ios/`](ios). It isn't on the App Store, so you put it on
+your own iPhone from Linux with [xtool](https://github.com/xtool-org/xtool) and
+a free Apple ID:
+
+1. Install xtool 1.24 or newer, download Xcode's `.xip` from
+   [developer.apple.com](https://developer.apple.com/download/all/?q=xcode),
+   and run `xtool setup` (log in with mode **1**, Password).
+2. Plug in the iPhone and, from the `ios` folder, run:
+
+   ```sh
+   PATH="$PWD/bin:$PATH" xtool dev run
+   ```
+
+3. On the iPhone, trust yourself in **Settings → General → VPN & Device
+   Management**, and turn on **Developer Mode** (Settings → Privacy &
+   Security) when it asks.
+
+With a free Apple ID the app stops opening after 7 days. Run the same command
+again to reinstall it; your chats stay. Received files are in **Files → On My
+iPhone → Sandesh**. To get messages and calls while Sandesh is in the
+background, leave **Keep running in the background** on in Account.
 
 ### Flathub
 
@@ -119,6 +151,9 @@ nmcli con up sandesh-direct
 | Ctrl+O | Send files |
 | Ctrl+Shift+O | Send a folder |
 | Ctrl+Tab | Switch between Chat and Files |
+| Ctrl+G | Make a group |
+| Ctrl+Shift+C | Voice call |
+| Ctrl+Shift+V | Video call |
 | Esc | Close the help, or stop typing |
 | ? or F1 | Show the shortcuts |
 | Ctrl+Q | Quit (asks first while files are moving) |
@@ -163,6 +198,14 @@ network is isolating clients.
   `.part` files and renamed when complete. Paths from the sender are checked,
   so nothing can land outside `~/Downloads/Sandesh`. Existing files are never
   overwritten: a second "Game" arrives as "Game (2)".
+- **Groups:** a group is a random ID with a name and a member list. A message
+  or file goes from the sender to each member separately, is tracked per
+  member until it arrives, and carries the group's name and members, so
+  someone who missed an earlier message still catches up.
+- **Calls:** ringing and answering travel like messages. Then each side opens
+  its own encrypted connection to the other and streams raw 48 kHz audio and
+  JPEG video frames. On a LAN that's only a few Mbps, and there's no codec to
+  get wrong between Linux and iPhone.
 - **Storage:** `profile.json`, `peers.json`, `chats/<id>.jsonl` (append-only),
   `transfers/<id>.json`, and `identity/` (the key, readable only by you).
 

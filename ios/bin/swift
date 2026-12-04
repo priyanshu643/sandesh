@@ -1,0 +1,8 @@
+#!/bin/sh
+# xtool runs `swift build`; Swift 6.4's default build system can't target
+# iOS from Linux yet, so use the older one, which can.
+if [ "$1" = build ]; then
+    shift
+    exec /usr/bin/swift build --build-system native "$@"
+fi
+exec /usr/bin/swift "$@"
