@@ -102,6 +102,7 @@ private:
     QIODevice *m_sourceDevice = nullptr;
     QIODevice *m_sinkDevice = nullptr;
     QByteArray m_pcm;
+    QByteArray m_jitter;   // audio held back while the speaker refills
     QCamera *m_camera = nullptr;
     QMediaCaptureSession m_capture;
     QVideoSink m_cameraSink;

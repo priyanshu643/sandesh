@@ -735,6 +735,7 @@ final class MediaOut {
     private let closed: () -> Void
     private var ready = false
     private var pending = 0
+    private var videoPending = 0
     private var done = false
 
     init(peer: String, call: String, host: String, port: UInt16, net: Net, closed: @escaping () -> Void) {
@@ -772,12 +773,18 @@ final class MediaOut {
     func send(_ type: UInt8, _ data: Data) {
         Net.queue.async { [weak self] in
             guard let self, self.ready, !self.done else { return }
-            if type == 2 && self.pending > 6 { return }
+            // At most two pictures in flight: anything more only adds delay.
+            let video = type != 1
+            if video && (self.videoPending >= 2 || self.pending > 12) { return }
             var frame = Data([type])
             withUnsafeBytes(of: UInt32(data.count).bigEndian) { frame.append(contentsOf: $0) }
             frame.append(data)
             self.pending += 1
-            self.connection.send(content: frame, completion: .contentProcessed { [weak self] _ in self?.pending -= 1 })
+            if video { self.videoPending += 1 }
+            self.connection.send(content: frame, completion: .contentProcessed { [weak self] _ in
+                self?.pending -= 1
+                if video { self?.videoPending -= 1 }
+            })
         }
     }
 

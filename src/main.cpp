@@ -119,13 +119,13 @@ int main(int argc, char *argv[]) {
     QObject::connect(&updater, &Updater::found, &backend, &Backend::announceUpdate);
     updater.start();
 
+    Background background(dataDirectory + "/background.json", !qEnvironmentVariableIsSet("SANDESH_HOME"));
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
     engine.rootContext()->setContextProperty("updater", &updater);
-    Background background(dataDirectory + "/background.json", !qEnvironmentVariableIsSet("SANDESH_HOME"));
     engine.rootContext()->setContextProperty("keepAlive", &background);
     engine.rootContext()->setContextProperty("startHidden", parser.isSet(backgroundOption));
     engine.load(QUrl("qrc:/Main.qml"));

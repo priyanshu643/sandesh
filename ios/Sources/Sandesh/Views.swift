@@ -46,7 +46,15 @@ struct RootView: View {
                 .tabBarMinimizeBehavior(.onScrollDown)
             }
         }
-        .fullScreenCover(isPresented: Binding(get: { model.call.isActive }, set: { _ in })) {
+        .overlay(alignment: .topTrailing) {
+            if model.call.isActive && model.call.minimized && model.call.state != "ringing" {
+                MiniCallView()
+                    .transition(.scale(scale: 0.6, anchor: .topTrailing).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(duration: 0.35), value: model.call.minimized)
+        .fullScreenCover(isPresented: Binding(get: { model.call.isActive && !(model.call.minimized && model.call.state != "ringing") },
+                                              set: { _ in })) {
             CallView().environment(model)
         }
         .alert("Sandesh", isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) {

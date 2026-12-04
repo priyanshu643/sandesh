@@ -22,6 +22,8 @@ final class CallManager {
     var remoteImage: UIImage?
     var startedAt: Date?
     var message = ""
+    // Shrunk to a small card so you can use the rest of the app.
+    var minimized = false
 
     @ObservationIgnored var send: (String, [String: Any]) -> Bool = { _, _ in false }
     @ObservationIgnored var open: (String, String, @escaping () -> Void) -> MediaOut? = { _, _, _ in nil }
@@ -33,6 +35,7 @@ final class CallManager {
     @ObservationIgnored private let audio = CallAudio()
     @ObservationIgnored let camera = CallCamera()
     @ObservationIgnored private var timeout: Task<Void, Never>?
+    @ObservationIgnored private let wire = CallWire()
 
     var isActive: Bool { state != "idle" }
 
@@ -47,6 +50,7 @@ final class CallManager {
         speaker = video
         remoteImage = nil
         message = ""
+        minimized = false
         guard send(peer, ["t": "call", "call": id, "video": video]) else {
             self.peer = ""
             message = "\(peerName) isn't around right now"
@@ -102,6 +106,7 @@ final class CallManager {
             speaker = video
             remoteImage = nil
             message = ""
+            minimized = false
             state = "ringing"
             expire(after: 45, "Missed call")
             onRing(from, peerName, video)
@@ -118,21 +123,30 @@ final class CallManager {
         }
     }
 
-    // Frames from them, on the network queue.
+    // Frames from them, on the network queue. Audio goes straight to the
+    // speaker; video is decoded off the main thread, and a frame that comes
+    // while the last is still decoding is skipped, so the picture never lags.
     nonisolated func frame(_ from: String, _ call: String, _ type: UInt8, _ data: Data) {
         if type == 1 {
             audio.play(data, call: call)
-        } else if type == 2, let image = UIImage(data: data) {
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    guard call == self.id, from == self.peer else { return }
-                    self.remoteImage = image
-                    self.goLive()
+        } else if type == 2, wire.beginDecode() {
+            CallWire.decoder.async { [wire] in
+                let image = UIImage(data: data)?.preparingForDisplay()
+                wire.endDecode()
+                guard let image else { return }
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        guard call == self.id, from == self.peer else { return }
+                        self.remoteImage = image
+                    }
                 }
             }
         }
-        DispatchQueue.main.async {
-            MainActor.assumeIsolated { if call == self.id, from == self.peer { self.goLive() } }
+        // Only the first frame needs the main thread, to mark the call live.
+        if wire.markLive(call) {
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { if call == self.id, from == self.peer { self.goLive() } }
+            }
         }
     }
 
@@ -160,6 +174,7 @@ final class CallManager {
             }
         }
         guard let out else { end("Couldn't reach \(peerName)", tell: true); return }
+        wire.reset()
         audio.call = call
         audio.muted = muted
         audio.onFrame = { [weak out] pcm in out?.send(1, pcm) }
@@ -196,6 +211,7 @@ final class CallManager {
         remoteImage = nil
         startedAt = nil
         message = text
+        minimized = false
         state = "idle"
         onEnd()
     }
@@ -214,6 +230,10 @@ final class CallAudio: @unchecked Sendable {
     private var converter: AVAudioConverter?
     private var pending = Data()
     private var queued = 0
+    // After the speaker runs dry, wait for a few frames before starting
+    // again, so small Wi-Fi hiccups don't turn into crackles.
+    private var priming: [AVAudioPCMBuffer] = []
+    private static let primeFrames = 3
     private let lock = NSLock()
     private var running = false
 
@@ -244,6 +264,7 @@ final class CallAudio: @unchecked Sendable {
         engine.stop()
         if engine.attachedNodes.contains(player) { engine.detach(player) }
         pending = Data()
+        lock.withLock { priming.removeAll(); queued = 0 }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
@@ -273,7 +294,7 @@ final class CallAudio: @unchecked Sendable {
     // Their audio, on the network queue. If it piles up, drop a frame
     // rather than let the call fall further behind.
     func play(_ data: Data, call: String) {
-        let ok = lock.withLock { running && queued < 10 && call == self.call }
+        let ok = lock.withLock { running && queued < 12 && call == self.call }
         guard ok else { return }
         let frames = AVAudioFrameCount(data.count / 2)
         guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: playback, frameCapacity: frames),
@@ -283,10 +304,19 @@ final class CallAudio: @unchecked Sendable {
             let samples = raw.bindMemory(to: Int16.self)
             for i in 0..<Int(frames) { out[0][i] = Float(Int16(littleEndian: samples[i])) / 32768 }
         }
-        lock.withLock { queued += 1 }
-        player.scheduleBuffer(buffer) { [weak self] in
-            guard let self else { return }
-            self.lock.withLock { self.queued -= 1 }
+        let ready: [AVAudioPCMBuffer] = lock.withLock {
+            if queued > 0 { return [buffer] }
+            priming.append(buffer)
+            guard priming.count >= CallAudio.primeFrames else { return [] }
+            defer { priming.removeAll() }
+            return priming
+        }
+        for buffer in ready {
+            lock.withLock { queued += 1 }
+            player.scheduleBuffer(buffer) { [weak self] in
+                guard let self else { return }
+                self.lock.withLock { self.queued -= 1 }
+            }
         }
     }
 }
@@ -342,4 +372,18 @@ final class CallCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         else { return }
         onFrame(jpeg)
     }
+}
+
+// Bookkeeping shared with the network queue: whether a video frame is
+// already being decoded, and whether this call has had its first frame.
+final class CallWire: @unchecked Sendable {
+    static let decoder = DispatchQueue(label: "sandesh.video-decode", qos: .userInteractive)
+    private let lock = NSLock()
+    private var decoding = false
+    private var live = ""
+
+    func beginDecode() -> Bool { lock.withLock { if decoding { return false }; decoding = true; return true } }
+    func endDecode() { lock.withLock { decoding = false } }
+    func reset() { lock.withLock { live = ""; decoding = false } }
+    func markLive(_ call: String) -> Bool { lock.withLock { if live == call { return false }; live = call; return true } }
 }

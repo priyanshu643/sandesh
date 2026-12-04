@@ -25,6 +25,8 @@ ApplicationWindow {
     // A text field has focus, so single keys belong to it, not to shortcuts.
     readonly property bool typing: activeFocusItem !== null && activeFocusItem.hasOwnProperty("cursorPosition")
     readonly property bool inCall: backend.call.state !== "idle"
+    // The call covers the window (not minimized to its corner card).
+    readonly property bool callCovering: inCall && !callLayer.small
 
     function focusComposer() {
         if (backend.currentPeer.length > 0) {
@@ -55,7 +57,7 @@ ApplicationWindow {
     Shortcut { sequence: "?"; enabled: !win.typing; context: Qt.ApplicationShortcut; onActivated: win.helpVisible = !win.helpVisible }
     Shortcut { sequence: "F1"; context: Qt.ApplicationShortcut; onActivated: win.helpVisible = !win.helpVisible }
     Shortcut { sequence: "Ctrl+Q"; context: Qt.ApplicationShortcut; onActivated: win.requestQuit() }
-    Shortcut { sequence: "Space"; enabled: !win.typing && backend.ready && !win.inCall; context: Qt.ApplicationShortcut; onActivated: win.focusComposer() }
+    Shortcut { sequence: "Space"; enabled: !win.typing && backend.ready && !win.callCovering; context: Qt.ApplicationShortcut; onActivated: win.focusComposer() }
     Shortcut {
         sequence: "Esc"
         context: Qt.ApplicationShortcut
@@ -303,6 +305,8 @@ ApplicationWindow {
         }
 
         CallOverlay {
+            id: callLayer
+            objectName: "callLayer"
             anchors.fill: parent
         }
 

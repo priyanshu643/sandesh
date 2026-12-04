@@ -28,6 +28,21 @@ struct CallView: View {
             }
 
             VStack {
+                if call.state != "ringing" {
+                    HStack {
+                        Button { call.minimized = true } label: {
+                            Image(systemName: "chevron.down")
+                                .font(.title3.weight(.semibold))
+                                .frame(width: 48, height: 48)
+                                .contentShape(.circle)
+                        }
+                        .buttonStyle(.plain)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .accessibilityLabel("Minimize")
+                        Spacer()
+                    }
+                    .padding(.horizontal, 16)
+                }
                 if call.remoteImage != nil {
                     status.padding(.horizontal, 16).padding(.vertical, 8).glassEffect(.regular, in: .capsule).padding(.top, 12)
                 }
@@ -119,4 +134,63 @@ struct CameraPreview: UIViewRepresentable {
     }
 
     func updateUIView(_ view: PreviewView, context: Context) {}
+}
+
+// A call shrunk to a small floating card, so you can chat while you talk.
+// Drag it anywhere; tap it to open the call again.
+struct MiniCallView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let call = model.call
+        let ui = model.ui
+        VStack(spacing: 0) {
+            if let image = call.remoteImage {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 130, height: 175)
+                    .clipped()
+            }
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(call.peerName).font(.subheadline.bold()).lineLimit(1)
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        Text(elapsed(call, now: context.date)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                }
+                if call.remoteImage == nil { Spacer(minLength: 4) }
+                Button { call.hangUp() } label: {
+                    Image(systemName: "phone.down.fill")
+                        .font(.footnote.weight(.bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(Color.red, in: .circle)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+        }
+        .frame(width: call.remoteImage == nil ? 200 : 130)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 20))
+        .clipShape(.rect(cornerRadius: 20))
+        .offset(x: ui.miniOffset.width + ui.miniDrag.width, y: ui.miniOffset.height + ui.miniDrag.height)
+        .gesture(DragGesture()
+            .onChanged { ui.miniDrag = $0.translation }
+            .onEnded { value in
+                ui.miniOffset.width += value.translation.width
+                ui.miniOffset.height += value.translation.height
+                ui.miniDrag = .zero
+            })
+        .onTapGesture { call.minimized = false }
+        .padding(.top, 56)
+        .padding(.trailing, 12)
+    }
+
+    private func elapsed(_ call: CallManager, now: Date) -> String {
+        guard call.state == "live", let start = call.startedAt else { return call.state == "calling" ? "Calling…" : "Connecting…" }
+        let s = Int(now.timeIntervalSince(start))
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
 }

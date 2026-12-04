@@ -310,10 +310,24 @@ void Call::frame(const QString &peer, const QString &call, int type, const QByte
             m_sink->setBufferSize(FrameBytes * 10);
             m_sinkDevice = m_sink->start();
         }
-        // Keep the delay short: if the speaker falls behind, drop a frame
+        if (!m_sinkDevice)
+            return;
+        // After the speaker has run dry, collect a few frames before playing
+        // again, so small Wi-Fi hiccups don't turn into crackles.
+        const bool dry = m_sink->bytesFree() >= m_sink->bufferSize() - FrameBytes / 2;
+        if (dry && m_jitter.size() < FrameBytes * 3) {
+            m_jitter.append(data);
+            if (m_jitter.size() < FrameBytes * 3)
+                return;
+        } else {
+            m_jitter.append(data);
+        }
+        // Keep the delay short: if the speaker falls behind, drop audio
         // rather than let the call lag further and further.
-        if (m_sinkDevice && m_sink->bytesFree() >= data.size())
-            m_sinkDevice->write(data);
+        const qint64 room = m_sink->bytesFree() / FrameBytes * FrameBytes;
+        if (room > 0)
+            m_sinkDevice->write(m_jitter.left(room));
+        m_jitter.clear();
     } else if (type == Video && m_remoteSink) {
         const QImage image = QImage::fromData(data, "JPEG");
         if (!image.isNull()) {
@@ -364,6 +378,7 @@ void Call::stopAll() {
         m_sinkDevice = nullptr;
     }
     m_pcm.clear();
+    m_jitter.clear();
     if (m_camera) {
         m_camera->stop();
         m_capture.setCamera(nullptr);

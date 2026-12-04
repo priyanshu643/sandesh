@@ -27,6 +27,8 @@ final class UIState {
     var newGroupPicked: Set<String> = []
     var addingTo: String?
     var leaving: String?
+    var miniOffset = CGSize.zero
+    var miniDrag = CGSize.zero
 }
 
 // A person, or a group (with its members, and when the list last changed so
