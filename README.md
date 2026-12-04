@@ -65,6 +65,22 @@ make -j"$(nproc)"
 sudo make install
 ```
 
+### Any Linux distro: Flatpak file
+
+1. Install Flatpak if you don't have it (`sudo pacman -S flatpak` on Arch,
+   or see [flatpak.org/setup](https://flatpak.org/setup/)).
+2. Download `sandesh-0.1.0-x86_64.flatpak` from the
+   [latest release](https://github.com/priyanshu643/sandesh/releases/latest).
+3. Install and open it:
+
+   ```sh
+   flatpak install --user sandesh-0.1.0-x86_64.flatpak
+   flatpak run io.github.priyanshu643.Sandesh
+   ```
+
+If you already installed the Arch package, remove it first
+(`sudo pacman -R sandesh`) so the launcher doesn't show Sandesh twice.
+
 ### Flathub
 
 Coming soon as `io.github.priyanshu643.Sandesh`.
