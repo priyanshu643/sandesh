@@ -1,0 +1,11 @@
+{
+  "%n online": { "one": "%n online", "other": "%n online" },
+  "%n files": { "one": "%n file", "other": "%n files" },
+  "%n sec": { "one": "%n sec", "other": "%n sec" },
+  "%n min": { "one": "%n min", "other": "%n min" },
+  "%n moving now": { "one": "%n transfer moving now", "other": "%n transfers moving now" },
+  "%n transfers are still moving. They'll pick up where they stopped next time you open Sandesh.": {
+    "one": "A transfer is still moving. It'll pick up where it stopped next time you open Sandesh.",
+    "other": "%n transfers are still moving. They'll pick up where they stopped next time you open Sandesh."
+  }
+}

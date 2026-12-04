@@ -1,0 +1,40 @@
+#pragma once
+
+#include <QJsonObject>
+#include <QList>
+#include <QString>
+
+struct Message {
+    QString id;
+    bool out = false;
+    QString text;
+    qint64 ts = 0;
+    QString status;           // pending, sent, failed, received
+    QString kind = "text";    // text or file
+    QString offer;            // the transfer a file message refers to
+};
+
+// Everything Sandesh keeps, as plain files under its data directory:
+// profile.json, peers.json, chats/<peer>.jsonl, transfers/<id>.json.
+// Chats are append-only logs (a status change is appended, not rewritten),
+// so sending a message never rewrites history and opening a chat is one read.
+class Store {
+public:
+    explicit Store(const QString &dataDirectory);
+
+    QList<Message> loadChat(const QString &peer) const;
+    bool appendMessage(const QString &peer, const Message &message) const;
+    bool appendStatus(const QString &peer, const QString &id, const QString &status) const;
+
+    QJsonObject loadPeers() const;
+    bool savePeers(const QJsonObject &peers) const;
+
+    QList<QJsonObject> loadTransfers() const;
+    bool saveTransfer(const QJsonObject &transfer) const;
+
+    static bool writeAtomic(const QString &path, const QByteArray &data);
+
+private:
+    bool appendLine(const QString &peer, const QJsonObject &object) const;
+    QString m_directory;
+};

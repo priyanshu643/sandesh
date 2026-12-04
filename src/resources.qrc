@@ -1,0 +1,18 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="Main.qml">Main.qml</file>
+        <file alias="Avatar.qml">Avatar.qml</file>
+        <file alias="Backdrop.qml">Backdrop.qml</file>
+        <file alias="ChatBubble.qml">ChatBubble.qml</file>
+        <file alias="ChatPane.qml">ChatPane.qml</file>
+        <file alias="FilesPane.qml">FilesPane.qml</file>
+        <file alias="GlassButton.qml">GlassButton.qml</file>
+        <file alias="GlassPanel.qml">GlassPanel.qml</file>
+        <file alias="HelpOverlay.qml">HelpOverlay.qml</file>
+        <file alias="Onboarding.qml">Onboarding.qml</file>
+        <file alias="PeerList.qml">PeerList.qml</file>
+        <file alias="Segmented.qml">Segmented.qml</file>
+        <file alias="TransferRow.qml">TransferRow.qml</file>
+        <file alias="i18n/en.json">i18n/en.json</file>
+    </qresource>
+</RCC>

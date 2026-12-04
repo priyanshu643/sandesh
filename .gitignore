@@ -1,0 +1,8 @@
+/build/
+/pkgbuild/pkg/
+/pkgbuild/src/
+*.pkg.tar.*
+/.flatpak-builder/
+/build-dir/
+/repo/
+*.flatpak
