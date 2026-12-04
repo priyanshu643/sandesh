@@ -12,6 +12,12 @@ DEFINES += SANDESH_APP_ID=\\\"$$APP_ID\\\" SANDESH_VERSION=\\\"$$VERSION\\\"
 # already uses.
 LIBS += -lcrypto
 
+# Screen sharing copies the screen from the compositor, and shares the
+# computer's sound from PulseAudio/PipeWire.
+CONFIG += link_pkgconfig
+PKGCONFIG += wayland-client libpulse-simple
+SOURCES += src/wayland/wlr-screencopy-unstable-v1.c src/wayland/wlr-virtual-pointer-unstable-v1.c
+
 HEADERS += \
     src/backend.h \
     src/background.h \
@@ -20,13 +26,16 @@ HEADERS += \
     src/filepicker.h \
     src/format.h \
     src/identity.h \
+    src/live.h \
     src/link.h \
     src/models.h \
     src/notifier.h \
     src/portalfilepicker.h \
     src/protocol.h \
+    src/screengrab.h \
     src/speedmeter.h \
     src/store.h \
+    src/systemaudio.h \
     src/theme.h \
     src/transfer.h \
     src/translator.h \
@@ -40,12 +49,15 @@ SOURCES += \
     src/discovery.cpp \
     src/format.cpp \
     src/identity.cpp \
+    src/live.cpp \
     src/link.cpp \
     src/models.cpp \
     src/notifier.cpp \
     src/portalfilepicker.cpp \
     src/protocol.cpp \
+    src/screengrab.cpp \
     src/store.cpp \
+    src/systemaudio.cpp \
     src/theme.cpp \
     src/transfer.cpp \
     src/translator.cpp \

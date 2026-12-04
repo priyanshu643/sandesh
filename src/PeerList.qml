@@ -9,6 +9,7 @@ Panel {
 
     signal newGroup()
     signal quit()
+    signal goLive()
 
     ColumnLayout {
         anchors.fill: parent
@@ -46,6 +47,21 @@ Panel {
                     elide: Text.ElideRight
                     font.pixelSize: 12
                     color: theme.subtle
+                }
+            }
+            FlatButton {
+                glyph: "\u{f0118}"
+                glyphSize: 17
+                accent: backend.live.mode.length > 0
+                ToolTip.visible: hovered
+                ToolTip.text: backend.live.mode === "screen" ? qsTr("Stop sharing your screen")
+                              : backend.live.mode.length > 0 ? qsTr("You're live")
+                              : qsTr("Go live: share your screen, a video or a song")
+                onClicked: {
+                    if (backend.live.mode === "screen")
+                        backend.live.stop()
+                    else if (backend.live.mode.length === 0)
+                        panel.goLive()
                 }
             }
             FlatButton {

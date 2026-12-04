@@ -13,6 +13,7 @@
 #include "store.h"
 
 class Call;
+class Live;
 class Discovery;
 class FilePicker;
 class Notifier;
@@ -41,6 +42,7 @@ class Backend : public QObject {
     Q_PROPERTY(QString preparing READ preparing NOTIFY preparingChanged)
     Q_PROPERTY(bool attentive READ attentive WRITE setAttentive NOTIFY attentiveChanged)
     Q_PROPERTY(QObject *call READ call CONSTANT)
+    Q_PROPERTY(QObject *live READ live CONSTANT)
 
 public:
     struct Options {
@@ -77,6 +79,8 @@ public:
     QString preparing() const { return m_preparing; }
     QObject *call() const;
     Call *callObject() const { return m_call; }
+    QObject *live() const;
+    Live *liveObject() const { return m_live; }
     // A newer Sandesh is out: say so once, through Omarchy's notifications.
     void announceUpdate(const QString &version, const QString &url);
     bool attentive() const { return m_attentive; }
@@ -106,6 +110,9 @@ public:
     Q_INVOKABLE void openFolder(const QString &id);
     Q_INVOKABLE void dismissProblem();
     Q_INVOKABLE void stillRunning();
+    // Choose a video or song to play live for `target` (a chat, or "" for
+    // everyone on the network).
+    Q_INVOKABLE void pickLiveFile(const QString &target);
 
     // Groups: everyone in one gets every message and file, straight from the
     // sender. Creating one tells the others right away.
@@ -185,6 +192,9 @@ private:
     Discovery *m_discovery = nullptr;
     Notifier *m_notifier = nullptr;
     Call *m_call = nullptr;
+    Live *m_live = nullptr;
+    QString m_pickingLiveFor;   // set while the file chooser is open for going live
+    bool m_pickingLive = false;
     FilePicker *m_picker = nullptr;
 
     PeerModel m_peers;

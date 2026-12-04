@@ -9,6 +9,8 @@
         <file alias="FlatButton.qml">FlatButton.qml</file>
         <file alias="Panel.qml">Panel.qml</file>
         <file alias="CallOverlay.qml">CallOverlay.qml</file>
+        <file alias="LiveDialog.qml">LiveDialog.qml</file>
+        <file alias="LiveOverlay.qml">LiveOverlay.qml</file>
         <file alias="GroupDialog.qml">GroupDialog.qml</file>
         <file alias="HelpOverlay.qml">HelpOverlay.qml</file>
         <file alias="Onboarding.qml">Onboarding.qml</file>

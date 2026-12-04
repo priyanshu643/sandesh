@@ -1,6 +1,7 @@
 #include "backend.h"
 
 #include "call.h"
+#include "live.h"
 #include "discovery.h"
 #include "filepicker.h"
 #include "format.h"
@@ -57,8 +58,19 @@ Backend::Backend(const Options &options, FilePicker *picker, QObject *parent)
         connect(m_notifier, &Notifier::activated, this, &Backend::open);
     }
     if (m_picker) {
-        connect(m_picker, &FilePicker::picked, this, &Backend::sendPaths);
-        connect(m_picker, &FilePicker::failed, this, [this](const QString &message) { addProblem(message); });
+        connect(m_picker, &FilePicker::picked, this, [this](const QStringList &paths) {
+            if (m_pickingLive) {
+                m_pickingLive = false;
+                if (!paths.isEmpty())
+                    m_live->startFile(paths.first(), m_pickingLiveFor);
+                return;
+            }
+            sendPaths(paths);
+        });
+        connect(m_picker, &FilePicker::failed, this, [this](const QString &message) {
+            m_pickingLive = false;
+            addProblem(message);
+        });
     }
     m_messages.offerInfo = [this](const Message &message) -> QVariantMap {
         // A file sent to a group is one offer per member; it reads as moving
@@ -110,6 +122,47 @@ Backend::Backend(const Options &options, FilePicker *picker, QObject *parent)
         emit raiseRequested();
     };
     m_call = new Call({}, hooks, this);
+
+    Live::Hooks live;
+    live.send = hooks.send;
+    live.address = hooks.address;
+    live.name = hooks.name;
+    live.myName = hooks.myName;
+    live.myPort = hooks.myPort;
+    live.audience = [this](const QString &target) {
+        QStringList ids;
+        if (target.isEmpty()) {
+            for (int row = 0; row < m_peers.rowCount(); ++row) {
+                const Peer *p = m_peers.find(m_peers.idAt(row));
+                if (p && !p->group && p->online && !p->blocked)
+                    ids.append(p->id);
+            }
+        } else if (Protocol::isGroupId(target)) {
+            for (const QString &id : groupRecipients(target))
+                if (m_peers.isOnline(id) && !m_peers.isBlocked(id))
+                    ids.append(id);
+        } else if (m_peers.isOnline(target) && !m_peers.isBlocked(target)) {
+            ids.append(target);
+        }
+        return ids;
+    };
+    live.includes = [this](const QString &target, const QString &peer) {
+        const Peer *p = m_peers.find(peer);
+        if (!p || p->group || p->blocked)
+            return false;
+        if (target.isEmpty())
+            return true;
+        if (Protocol::isGroupId(target))
+            return groupRecipients(target).contains(peer);
+        return target == peer;
+    };
+    live.targetName = [this](const QString &target) { return m_peers.label(target); };
+    live.announced = [this](const QString &peer, const QString &id, const QString &title) {
+        if (m_notifier)
+            m_notifier->show("live:" + peer, tr("%1 is live").arg(m_peers.label(peer)),
+                             tr("%1 · Click to watch").arg(title), QString::fromUtf8("ó°¹"), "live:" + id);
+    };
+    m_live = new Live({}, live, this);
     m_savePeers.setSingleShot(true);
     m_savePeers.setInterval(400);
     connect(&m_savePeers, &QTimer::timeout, this, [this] { m_store.savePeers(m_peers.toJson()); });
@@ -118,6 +171,9 @@ Backend::Backend(const Options &options, FilePicker *picker, QObject *parent)
 Backend::~Backend() {
     if (m_call)
         m_call->hangUp();
+    // Tell viewers it's over while the connections are still here.
+    delete m_live;
+    m_live = nullptr;
     if (m_discovery)
         m_discovery->stop();
     // Downloads stop where they are; their .part files resume next time.
@@ -185,6 +241,9 @@ bool Backend::start() {
     m_call->setTls(m_identity.tls());
     connect(m_link, &Link::mediaFrame, m_call, &Call::frame);
     connect(m_link, &Link::mediaClosed, m_call, &Call::mediaClosed);
+    m_live->setTls(m_identity.tls());
+    connect(m_link, &Link::mediaFrame, m_live, &Live::frame);
+    connect(m_link, &Link::mediaClosed, m_live, &Live::mediaClosed);
     m_link->setName(m_identity.name());
     connect(m_link, &Link::received, this, &Backend::received);
     connect(m_link, &Link::delivered, this, &Backend::delivered);
@@ -426,6 +485,11 @@ void Backend::selectRelative(int delta) {
 void Backend::open(const QString &peer) {
     if (peer.startsWith("https://github.com/")) {
         QDesktopServices::openUrl(QUrl(peer));
+        return;
+    }
+    if (peer.startsWith("live:")) {
+        m_live->watch(peer.mid(5));
+        emit raiseRequested();
         return;
     }
     if (m_peers.find(peer))
@@ -779,6 +843,7 @@ void Backend::meet(const QString &peer, const QString &name, const QHostAddress 
         refreshGroupsOnline();
         flushPending(peer);
         resumeWaiting(peer);
+        m_live->peerMet(peer);
         emit onlineChanged();
     }
     if (peer == m_current)
@@ -793,6 +858,7 @@ void Backend::gone(const QString &peer) {
     m_peers.setOnline(peer, false);
     refreshGroupsOnline();
     m_call->peerGone(peer);
+    m_live->peerGone(peer);
     if (m_link)
         m_link->forget(peer);
     emit onlineChanged();
@@ -856,6 +922,10 @@ void Backend::received(const QString &peer, const QString &name, const QHostAddr
     }
     if (type.startsWith("call")) {
         m_call->signal(peer, envelope);
+        return;
+    }
+    if (type.startsWith("live")) {
+        m_live->signal(peer, envelope);
         return;
     }
     if (type == "gmsg" || type == "gnote" || (type == "offer" && envelope.contains("group"))) {
@@ -1139,12 +1209,14 @@ void Backend::createOffer(const QString &peer, const QList<Protocol::Entry> &ent
 void Backend::pickFiles() {
     if (!m_picker)
         return addProblem(tr("No file chooser is available"));
+    m_pickingLive = false;
     m_picker->open(false, tr("Send files to %1").arg(currentName()));
 }
 
 void Backend::pickFolder() {
     if (!m_picker)
         return addProblem(tr("No file chooser is available"));
+    m_pickingLive = false;
     m_picker->open(true, tr("Send a folder to %1").arg(currentName()));
 }
 
@@ -1439,6 +1511,15 @@ void Backend::stillRunning() {
 void Backend::savePeersSoon() { m_savePeers.start(); }
 
 QObject *Backend::call() const { return m_call; }
+QObject *Backend::live() const { return m_live; }
+
+void Backend::pickLiveFile(const QString &target) {
+    if (!m_picker)
+        return addProblem(tr("No file chooser is available"));
+    m_pickingLive = true;
+    m_pickingLiveFor = target;
+    m_picker->open(false, tr("Play a video or song live"));
+}
 
 void Backend::announceUpdate(const QString &version, const QString &url) {
     if (m_notifier)

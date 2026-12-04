@@ -11,3 +11,6 @@ HEADERS += $$files(../src/*.h)
 SOURCES += sandesh_tests.cpp $$files(../src/*.cpp)
 SOURCES -= ../src/main.cpp
 RESOURCES += ../src/resources.qrc
+CONFIG += link_pkgconfig
+PKGCONFIG += wayland-client libpulse-simple
+SOURCES += ../src/wayland/wlr-screencopy-unstable-v1.c ../src/wayland/wlr-virtual-pointer-unstable-v1.c

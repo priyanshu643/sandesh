@@ -116,6 +116,7 @@ ApplicationWindow {
                 Layout.preferredWidth: Math.max(250, Math.min(320, win.width * 0.27))
                 Layout.fillHeight: true
                 onNewGroup: groupDialog.start(false)
+                onGoLive: liveDialog.start()
                 onQuit: win.requestQuit()
             }
 
@@ -292,10 +293,89 @@ ApplicationWindow {
                     }
                 }
 
+                // You're sharing your screen.
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 44
+                    visible: backend.live.mode === "screen"
+                    radius: theme.radius
+                    color: theme.alpha(theme.red, 0.12)
+                    border.width: 1
+                    border.color: theme.alpha(theme.red, 0.5)
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 14
+                        anchors.rightMargin: 6
+                        spacing: 10
+                        Rectangle {
+                            width: 10; height: 10; radius: 5
+                            color: theme.red
+                            SequentialAnimation on opacity {
+                                running: backend.live.mode === "screen"
+                                loops: Animation.Infinite
+                                NumberAnimation { to: 0.3; duration: 700 }
+                                NumberAnimation { to: 1; duration: 700 }
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: qsTr("You're sharing your screen with %1 · %n watching", "", backend.live.viewers).arg(backend.live.audienceText)
+                            font.pixelSize: 13
+                            color: theme.foreground
+                            elide: Text.ElideRight
+                        }
+                        FlatButton { filled: true; text: qsTr("Stop"); onClicked: backend.live.stop() }
+                    }
+                }
+
+                // Someone else is live.
+                Repeater {
+                    model: backend.live.available
+                    delegate: Rectangle {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 44
+                        visible: backend.live.watching !== modelData.id
+                        radius: theme.radius
+                        color: theme.alpha(theme.accentColor, 0.12)
+                        border.width: 1
+                        border.color: theme.alpha(theme.accentColor, 0.5)
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 14
+                            anchors.rightMargin: 6
+                            spacing: 10
+                            Rectangle {
+                                width: liveTag.implicitWidth + 12
+                                height: 20
+                                radius: 4
+                                color: theme.red
+                                Text {
+                                    id: liveTag
+                                    anchors.centerIn: parent
+                                    text: qsTr("LIVE")
+                                    font.pixelSize: 10
+                                    font.weight: Font.Bold
+                                    color: "white"
+                                }
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: qsTr("%1 is live: %2").arg(modelData.hostName).arg(modelData.title)
+                                font.pixelSize: 13
+                                color: theme.foreground
+                                elide: Text.ElideRight
+                            }
+                            FlatButton { accent: true; text: qsTr("Watch"); onClicked: backend.live.watch(modelData.id) }
+                        }
+                    }
+                }
+
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: problemText.implicitHeight + 22
                     visible: (backend.problem.length > 0 && !backend.broken) || backend.call.message.length > 0 && !win.inCall && callNote.shown
+                             || backend.live.message.length > 0
                     radius: theme.radius
                     color: theme.alpha(theme.red, 0.12)
                     border.width: 1
@@ -315,14 +395,15 @@ ApplicationWindow {
                         Text {
                             id: problemText
                             Layout.fillWidth: true
-                            text: backend.problem.length > 0 ? backend.problem : backend.call.message
+                            text: backend.problem.length > 0 ? backend.problem
+                                  : backend.live.message.length > 0 ? backend.live.message : backend.call.message
                             wrapMode: Text.Wrap
                             font.pixelSize: 12
                             color: theme.foreground
                         }
                         FlatButton {
                             glyph: "\u{f0156}"
-                            onClicked: { backend.dismissProblem(); callNote.shown = false }
+                            onClicked: { backend.dismissProblem(); callNote.shown = false; backend.live.dismissMessage() }
                         }
                     }
                 }
@@ -336,6 +417,11 @@ ApplicationWindow {
                     FilesPane { }
                 }
             }
+        }
+
+        LiveOverlay {
+            anchors.fill: parent
+            onFullScreenToggled: win.visibility = win.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen
         }
 
         CallOverlay {
@@ -368,6 +454,7 @@ ApplicationWindow {
     Timer { id: callNoteTimer; interval: 5000; onTriggered: callNote.shown = false }
 
     GroupDialog { id: groupDialog }
+    LiveDialog { id: liveDialog }
 
     Dialog {
         id: leaveDialog
