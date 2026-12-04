@@ -27,6 +27,8 @@ struct SandeshApp: App {
 struct RootView: View {
     @Environment(AppModel.self) private var model
 
+    private var callShown: Bool { model.call.isActive && !(model.call.minimized && model.call.state != "ringing") }
+
     var body: some View {
         @Bindable var ui = model.ui
         Group {
@@ -53,9 +55,13 @@ struct RootView: View {
             }
         }
         .animation(.spring(duration: 0.35), value: model.call.minimized)
-        .fullScreenCover(isPresented: Binding(get: { model.call.isActive && !(model.call.minimized && model.call.state != "ringing") },
-                                              set: { _ in })) {
-            CallView().environment(model)
+        .fullScreenCover(isPresented: Binding(get: { callShown || model.live.watching != nil },
+                                              set: { if !$0 { model.live.leave() } })) {
+            // A call (ringing or open) comes first; otherwise the stream.
+            Group {
+                if callShown { CallView() } else { LiveView() }
+            }
+            .environment(model)
         }
         .alert("Sandesh", isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) {
             Button("OK", role: .cancel) {}
@@ -240,6 +246,14 @@ struct ChatsView: View {
             List {
                 if model.update != nil {
                     UpdateBanner().listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                }
+                ForEach(model.live.available) { offer in
+                    LiveRow(offer: offer).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                }
+                if !model.live.message.isEmpty {
+                    Text(model.live.message).font(.footnote).foregroundStyle(.secondary)
+                        .onTapGesture { model.live.message = "" }
+                        .listRowSeparator(.hidden)
                 }
                 ForEach(model.people) { peer in
                     NavigationLink(value: peer.id) { ChatRow(peer: peer) }

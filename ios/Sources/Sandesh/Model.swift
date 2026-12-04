@@ -133,6 +133,7 @@ final class AppModel {
 
     let ui = UIState()
     let call = CallManager()
+    let live = LiveManager()
     var myName = ""
     var peers: [String: Peer] = [:]
     var online: Set<String> = []
@@ -201,12 +202,17 @@ final class AppModel {
             net.events = events()
             net.name = myName
             let call = self.call
-            net.mediaFrame = { peer, id, type, data in call.frame(peer, id, type, data) }
+            let live = self.live
+            net.mediaFrame = { peer, id, type, data in
+                call.frame(peer, id, type, data)
+                live.frame(peer, id, type, data)
+            }
             self.net = net
         } catch {
             problem = error.localizedDescription
         }
         setUpCalls()
+        setUpLive()
         Notifier.shared.onOpen = { [weak self] chat in MainActor.assumeIsolated { self?.show(chat) } }
         Notifier.shared.shouldShowInForeground = { [weak self] chat in
             MainActor.assumeIsolated { self.map { !$0.active || $0.current != chat } ?? true }
@@ -274,6 +280,10 @@ final class AppModel {
 
     // A notification was tapped: open that chat.
     func show(_ chat: String) {
+        if chat.hasPrefix("live:") {
+            live.watch(String(chat.dropFirst(5)))
+            return
+        }
         guard let peer = peers[chat] else { return }
         if peer.isGroup {
             ui.tab = "groups"
@@ -296,8 +306,24 @@ final class AppModel {
         events.serveFinished = { [weak self] offer, ok, error in MainActor.assumeIsolated { self?.serveFinished(offer, ok, error) } }
         events.downloadProgress = { [weak self] offer, done, speed in MainActor.assumeIsolated { self?.downloadProgress(offer, done, speed) } }
         events.downloadFinished = { [weak self] offer, ok, error in MainActor.assumeIsolated { self?.downloadFinished(offer, ok, error) } }
-        events.mediaClosed = { [weak self] peer, call in MainActor.assumeIsolated { self?.call.mediaClosed(peer, call) } }
+        events.mediaClosed = { [weak self] peer, call in
+            MainActor.assumeIsolated {
+                self?.call.mediaClosed(peer, call)
+                self?.live.mediaClosed(peer, call)
+            }
+        }
         return events
+    }
+
+    private func setUpLive() {
+        live.send = call.send
+        live.nameOf = { [weak self] peer in self?.peers[peer]?.name ?? "Someone" }
+        live.onAnnounce = { [weak self] offer in
+            guard let self else { return }
+            let name = self.peers[offer.host]?.name ?? "Someone"
+            Notifier.shared.post(id: "live-\(offer.host)", chat: "live:\(offer.id)", title: "\(name) is live",
+                                 body: "\(offer.title) · Tap to watch")
+        }
     }
 
     private func setUpCalls() {
@@ -343,6 +369,7 @@ final class AppModel {
     private func gone(_ id: String) {
         online.remove(id)
         call.peerGone(id)
+        live.peerGone(id)
     }
 
     func isOnline(_ chat: String) -> Bool {
@@ -378,6 +405,10 @@ final class AppModel {
             peers[peer]?.unread = 0
             record(peer, Message(id: UUID().uuidString.lowercased(), out: false, text: "deleted this chat", ts: nowMs(),
                                  status: "received", from: peer, kind: "note"))
+            return
+        }
+        if type.hasPrefix("live") {
+            live.signal(peer, envelope)
             return
         }
         if type.hasPrefix("call") {
