@@ -7,7 +7,10 @@
 #include "notifier.h"
 #include "transfer.h"
 
+#include <QClipboard>
+#include <QCryptographicHash>
 #include <QDateTime>
+#include <QGuiApplication>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
@@ -292,6 +295,107 @@ void Backend::record(const QString &peer, const Message &message, bool unread) {
     savePeersSoon();
 }
 
+void Backend::markDeleted(const QString &chatId, Message &message) {
+    message.kind = "deleted";
+    message.text.clear();
+    message.offer.clear();
+    message.offers.clear();
+    m_store.appendRemoval(chatId, message.id, true);
+    if (chatId == m_current)
+        m_messages.update(message);
+    const QList<Message> &messages = chat(chatId);
+    if (!messages.isEmpty() && messages.last().id == message.id) {
+        m_peers.touch(chatId, tr("Message deleted"), message.ts, false);
+        savePeersSoon();
+    }
+}
+
+void Backend::setBlocked(const QString &peer, bool blocked) {
+    const Peer *p = m_peers.find(peer);
+    if (!p || p->group)
+        return;
+    m_peers.setBlocked(peer, blocked);
+    if (blocked && m_call->peer() == peer)
+        m_call->hangUp();
+    savePeersSoon();
+    if (peer == m_current)
+        emit currentChanged();
+}
+
+void Backend::deleteMessage(const QString &id, bool forEveryone) {
+    if (m_current.isEmpty())
+        return;
+    QList<Message> &messages = chat(m_current);
+    for (int i = 0; i < messages.size(); ++i) {
+        if (messages[i].id != id)
+            continue;
+        Message &message = messages[i];
+        if (forEveryone && message.out && message.kind == "text") {
+            const QStringList to = currentIsGroup() ? groupRecipients(m_current) : QStringList{m_current};
+            QJsonObject envelope{{"t", "unsend"}, {"msg", id}};
+            if (currentIsGroup())
+                envelope.insert("group", m_current);
+            for (const QString &peer : to)
+                if (m_link)
+                    m_link->send(peer, envelope);
+            // Not yet delivered: don't send it at all.
+            dropPending(m_current, id);
+            message.status = "sent";
+            message.waiting.clear();
+            markDeleted(m_current, message);
+            return;
+        }
+        dropPending(m_current, id);
+        m_store.appendRemoval(m_current, id, false);
+        m_messages.remove(id);
+        messages.removeAt(i);
+        return;
+    }
+}
+
+void Backend::deleteChat(const QString &chatId, bool forBoth) {
+    if (!m_peers.find(chatId))
+        return;
+    if (forBoth && Protocol::isPeerId(chatId) && m_link)
+        m_link->send(chatId, {{"t", "clear"}});
+    m_store.removeChat(chatId);
+    m_chats.remove(chatId);
+    for (auto &list : m_pending)
+        list.removeIf([&](const QPair<QString, QString> &p) { return p.first == chatId; });
+    m_peers.setPending(chatId, false);
+    m_peers.clearLast(chatId);
+    savePeersSoon();
+    if (chatId == m_current) {
+        m_messages.reset(chat(chatId));
+        emit currentChanged();
+    }
+}
+
+void Backend::dropPending(const QString &chatId, const QString &id) {
+    for (auto &list : m_pending)
+        list.removeIf([&](const QPair<QString, QString> &p) { return p.first == chatId && p.second == id; });
+}
+
+void Backend::copyText(const QString &text) const {
+    if (auto *clipboard = QGuiApplication::clipboard())
+        clipboard->setText(text);
+}
+
+QString Backend::safetyCode(const QString &peer) const {
+    return Protocol::isPeerId(peer) ? safetyCode(m_identity.id(), peer) : QString();
+}
+
+QString Backend::safetyCode(const QString &a, const QString &b) {
+    const QByteArray joined = (a < b ? a + b : b + a).toUtf8();
+    const QByteArray hash = QCryptographicHash::hash(joined, QCryptographicHash::Sha256);
+    QStringList groups;
+    for (int i = 0; i < 12; ++i) {
+        const int value = (quint8(hash[2 * i]) << 8) | quint8(hash[2 * i + 1]);
+        groups.append(QStringLiteral("%1").arg(value, 5, 10, QChar('0')));
+    }
+    return groups.join(' ');
+}
+
 void Backend::selectPeer(const QString &id) {
     if (!m_peers.find(id))
         return;
@@ -331,7 +435,7 @@ void Backend::open(const QString &peer) {
 
 void Backend::sendText(const QString &raw) {
     const QString text = raw.trimmed();
-    if (text.isEmpty() || m_current.isEmpty())
+    if (text.isEmpty() || m_current.isEmpty() || currentBlocked())
         return;
     if (text.size() > Protocol::MaxText) {
         addProblem(tr("That message is too long to send as text; send it as a file instead"));
@@ -704,6 +808,52 @@ void Backend::received(const QString &peer, const QString &name, const QHostAddr
         savePeersSoon();
 
     const QString type = envelope.value("t").toString();
+    // Nothing from someone you blocked gets through; a call just rings out
+    // on their side.
+    if (m_peers.isBlocked(peer))
+        return;
+    if (type == "unsend") {
+        // Someone deleted their own message for everyone.
+        const QString group = envelope.value("group").toString();
+        const QString chatId = group.isEmpty() ? peer : group;
+        if (!group.isEmpty()) {
+            const Peer *g = m_peers.find(group);
+            if (!g || !g->group || std::none_of(g->members.begin(), g->members.end(),
+                                                [&](const Member &m) { return m.id == peer; }))
+                return;
+        } else if (!m_peers.find(peer)) {
+            return;
+        }
+        const QString id = envelope.value("msg").toString();
+        for (Message &message : chat(chatId))
+            if (message.id == id && !message.out && (group.isEmpty() || message.from == peer) &&
+                message.kind == "text") {
+                markDeleted(chatId, message);
+                break;
+            }
+        return;
+    }
+    if (type == "clear") {
+        // They deleted your chat with them, for both of you.
+        if (!m_peers.find(peer))
+            return;
+        m_store.removeChat(peer);
+        m_chats.remove(peer);
+        m_peers.clearLast(peer);
+        Message message;
+        message.id = newId();
+        message.kind = "note";
+        message.text = tr("deleted this chat");
+        message.from = peer;
+        message.ts = now();
+        message.status = "received";
+        if (peer == m_current)
+            m_messages.reset(chat(peer));
+        record(peer, message, false);
+        if (peer == m_current)
+            emit currentChanged();
+        return;
+    }
     if (type.startsWith("call")) {
         m_call->signal(peer, envelope);
         return;
@@ -885,6 +1035,8 @@ void Backend::sendPaths(const QStringList &paths) {
         addProblem(tr("Pick someone to send to first"));
         return;
     }
+    if (currentBlocked())
+        return;
     if (!m_preparing.isEmpty() || paths.isEmpty())
         return;
     m_preparing = tr("Preparing %1…").arg(QFileInfo(paths.first()).fileName());

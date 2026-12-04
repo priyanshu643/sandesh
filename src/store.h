@@ -11,7 +11,7 @@ struct Message {
     QString text;
     qint64 ts = 0;
     QString status;           // pending, sent, failed, received
-    QString kind = "text";    // text or file
+    QString kind = "text";    // text, file, note, or deleted
     QString offer;            // the transfer a file message refers to
     // In a group: who sent it (theirs), and for yours, the offers made to
     // each member and the members it hasn't reached yet.
@@ -32,6 +32,9 @@ public:
     bool appendMessage(const QString &peer, const Message &message) const;
     bool appendStatus(const QString &peer, const QString &id, const QString &status) const;
     bool appendDelivery(const QString &group, const QString &id, const QString &member) const;
+    // Removes a message from this chat, or (forEveryone) leaves a "deleted"
+    // placeholder where it was.
+    bool appendRemoval(const QString &chat, const QString &id, bool forEveryone) const;
     bool removeChat(const QString &chat) const;
 
     QJsonObject loadPeers() const;

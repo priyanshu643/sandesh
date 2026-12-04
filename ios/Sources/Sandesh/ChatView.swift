@@ -43,8 +43,16 @@ struct ChatView: View {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 1) {
                     Text(person.name).font(.headline)
-                    Text(person.isGroup ? model.memberNames(chatId) : online ? "Here now" : "Away — messages wait until they're back")
-                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    Group {
+                        if person.isGroup {
+                            Text(model.memberNames(chatId))
+                        } else if person.isBlocked {
+                            Text("Blocked")
+                        } else {
+                            Text("\(Image(systemName: "lock.fill")) ") + Text(online ? "Here now · Encrypted" : "Away · Encrypted")
+                        }
+                    }
+                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             if person.isGroup {
@@ -54,6 +62,7 @@ struct ChatView: View {
                             ui.newGroupPicked = []
                             ui.addingTo = chatId
                         }
+                        Button("Delete Chat", systemImage: "trash") { ui.deletingChat = chatId }
                         Button("Leave Group", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                             ui.leaving = chatId
                         }
@@ -65,6 +74,15 @@ struct ChatView: View {
                         .disabled(!online)
                     Button { model.call.start(chatId, video: true) } label: { Image(systemName: "video.fill") }
                         .disabled(!online)
+                    Menu {
+                        Button("Encryption", systemImage: "lock.fill") { ui.showingCode = chatId }
+                        if person.isBlocked {
+                            Button("Unblock", systemImage: "hand.raised.slash") { model.setBlocked(chatId, false) }
+                        } else {
+                            Button("Block", systemImage: "hand.raised.fill", role: .destructive) { ui.blocking = chatId }
+                        }
+                        Button("Delete Chat", systemImage: "trash", role: .destructive) { ui.deletingChat = chatId }
+                    } label: { Image(systemName: "ellipsis") }
                 }
             }
         }
@@ -92,9 +110,43 @@ struct ChatView: View {
         } message: {
             Text("You'll stop getting its messages, and its chat is removed from this phone.")
         }
+        .confirmationDialog("Block \(person.name)?", isPresented: Binding(get: { ui.blocking == chatId }, set: { if !$0 { ui.blocking = nil } }),
+                            titleVisibility: .visible) {
+            Button("Block", role: .destructive) { model.setBlocked(chatId, true) }
+        } message: {
+            Text("Their messages, files, calls and streams won't reach you. They aren't told.")
+        }
+        .confirmationDialog("Delete this chat?", isPresented: Binding(get: { ui.deletingChat == chatId }, set: { if !$0 { ui.deletingChat = nil } }),
+                            titleVisibility: .visible) {
+            Button("Delete for Me", role: .destructive) { model.deleteChat(chatId, forBoth: false) }
+            if !person.isGroup {
+                Button("Delete for Me and \(person.name)", role: .destructive) { model.deleteChat(chatId, forBoth: true) }
+            }
+        }
+        .sheet(isPresented: Binding(get: { ui.showingCode == chatId }, set: { if !$0 { ui.showingCode = nil } })) {
+            SafetyCodeView(name: person.name, code: model.safetyCode(chatId))
+                .presentationDetents([.medium])
+        }
     }
 
-    private var composer: some View {
+    @ViewBuilder private var composer: some View {
+        if model.peers[chatId]?.isBlocked == true {
+            HStack {
+                Text("You blocked \(model.peers[chatId]?.name ?? "them").").foregroundStyle(.secondary)
+                Spacer()
+                Button("Unblock") { model.setBlocked(chatId, false) }.buttonStyle(.glass)
+            }
+            .padding(.horizontal, 18)
+            .frame(minHeight: 52)
+            .glassEffect(.regular, in: .capsule)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+        } else {
+            messageComposer
+        }
+    }
+
+    private var messageComposer: some View {
         @Bindable var ui = model.ui
         return GlassEffectContainer(spacing: 10) {
             VStack(alignment: .leading, spacing: 10) {
@@ -235,7 +287,24 @@ struct Bubble: View {
                         Text(model.memberName(chatId, from)).font(.caption.weight(.semibold)).foregroundStyle(.orange)
                             .padding(.leading, 12)
                     }
-                    if message.offer != nil { fileCard } else { textBubble }
+                    Group {
+                        if message.offer != nil { fileCard } else { textBubble }
+                    }
+                    .contextMenu {
+                        if !message.isDeleted {
+                            if message.offer == nil {
+                                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
+                            }
+                            Button("Delete for Me", systemImage: "trash", role: .destructive) {
+                                withAnimation { model.deleteMessage(message.id, in: chatId, forEveryone: false) }
+                            }
+                            if message.out && message.offer == nil {
+                                Button("Delete for Everyone", systemImage: "trash.fill", role: .destructive) {
+                                    withAnimation { model.deleteMessage(message.id, in: chatId, forEveryone: true) }
+                                }
+                            }
+                        }
+                    }
                     if message.out, message.status == "pending" {
                         Label(waitingText, systemImage: "clock").font(.caption2).foregroundStyle(.secondary)
                             .labelStyle(.titleAndIcon)
@@ -253,7 +322,20 @@ struct Bubble: View {
         return ""
     }
 
-    private var textBubble: some View {
+    @ViewBuilder private var textBubble: some View {
+        if message.isDeleted {
+            Label(message.out ? "You deleted this message" : "This message was deleted", systemImage: "nosign")
+                .font(.subheadline.italic())
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.secondary.opacity(0.4)))
+        } else {
+            plainBubble
+        }
+    }
+
+    private var plainBubble: some View {
         Text(message.text)
             .textSelection(.enabled)
             .padding(.horizontal, 14)
@@ -301,5 +383,31 @@ struct Bubble: View {
         case "cancelled": return "\(size) · Cancelled"
         default: return "\(size) · Stopped"
         }
+    }
+}
+
+// The code two people compare to be sure nobody is in between.
+struct SafetyCodeView: View {
+    let name: String
+    let code: String
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Image(systemName: "lock.shield.fill").font(.system(size: 44)).foregroundStyle(Color.sandesh)
+            Text("End-to-end encrypted").font(.title2.bold())
+            Text("Messages, files, calls and streams with \(name) go straight between your devices, locked with keys only the two of you hold.")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+            Text(code)
+                .font(.system(.title3, design: .monospaced))
+                .multilineTextAlignment(.center)
+                .padding()
+                .frame(maxWidth: .infinity)
+                .glassEffect(.regular, in: .rect(cornerRadius: 20))
+            Text("If \(name) sees the same code, nobody is in between.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .padding(24)
     }
 }

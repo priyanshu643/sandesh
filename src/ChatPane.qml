@@ -129,10 +129,38 @@ Item {
             }
         }
 
+        // Blocked: no composer, just a way back.
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 46
+            visible: backend.currentBlocked
+            radius: theme.radius
+            color: theme.surface
+            border.width: 1
+            border.color: theme.line
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 14
+                anchors.rightMargin: 6
+                Text {
+                    Layout.fillWidth: true
+                    text: qsTr("You blocked %1. They can't reach you.").arg(backend.currentName)
+                    elide: Text.ElideRight
+                    font.pixelSize: 13
+                    color: theme.subtle
+                }
+                FlatButton {
+                    text: qsTr("Unblock")
+                    onClicked: backend.setBlocked(backend.currentPeer, false)
+                }
+            }
+        }
+
         // The composer: an outlined box like Khata's, accent when focused.
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
+            visible: !backend.currentBlocked
 
             FlatButton {
                 Layout.alignment: Qt.AlignBottom

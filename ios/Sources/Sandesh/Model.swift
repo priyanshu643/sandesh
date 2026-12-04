@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 import PhotosUI
@@ -27,6 +28,9 @@ final class UIState {
     var newGroupPicked: Set<String> = []
     var addingTo: String?
     var leaving: String?
+    var blocking: String?
+    var deletingChat: String?
+    var showingCode: String?
     var miniOffset = CGSize.zero
     var miniDrag = CGSize.zero
 }
@@ -42,8 +46,10 @@ struct Peer: Codable, Identifiable, Hashable {
     var group: Bool? = nil
     var members: [Member]? = nil
     var rev: Double? = nil
+    var blocked: Bool? = nil
 
     var isGroup: Bool { group == true }
+    var isBlocked: Bool { blocked == true }
 }
 
 struct Message: Codable, Identifiable, Hashable {
@@ -54,11 +60,12 @@ struct Message: Codable, Identifiable, Hashable {
     var status: String            // pending, sent, received
     var offer: String? = nil      // set for a file message
     var from: String? = nil       // who sent it, in a group
-    var kind: String? = nil       // "note" for "Lavi created the group"
+    var kind: String? = nil       // "note" for "Lavi created the group", "deleted" once unsent
     var offers: [String]? = nil   // a file sent to a group: one offer per member
     var waiting: [String]? = nil  // group members it hasn't reached yet
 
     var isNote: Bool { kind == "note" }
+    var isDeleted: Bool { kind == "deleted" }
 }
 
 struct Transfer: Codable, Identifiable, Hashable {
@@ -345,6 +352,34 @@ final class AppModel {
 
     private func received(_ peer: String, _ name: String, _ envelope: [String: Any]) {
         let type = envelope["t"] as? String ?? ""
+        // Nothing from someone you blocked gets through.
+        if peers[peer]?.isBlocked == true { return }
+        if type == "unsend" {
+            let group = envelope["group"] as? String
+            let chatId = group ?? peer
+            if let group {
+                guard let g = peers[group], g.isGroup, g.members?.contains(where: { $0.id == peer }) == true else { return }
+            }
+            var messages = chat(chatId)
+            guard let id = envelope["msg"] as? String,
+                  let i = messages.firstIndex(where: { $0.id == id && !$0.out && $0.offer == nil && (group == nil || $0.from == peer) })
+            else { return }
+            messages[i].kind = "deleted"
+            messages[i].text = ""
+            chats[chatId] = messages
+            saveChat(chatId)
+            if i == messages.count - 1 { peers[chatId]?.lastText = "Message deleted"; savePeers() }
+            return
+        }
+        if type == "clear" {
+            guard peers[peer] != nil else { return }
+            chats[peer] = []
+            peers[peer]?.lastText = ""
+            peers[peer]?.unread = 0
+            record(peer, Message(id: UUID().uuidString.lowercased(), out: false, text: "deleted this chat", ts: nowMs(),
+                                 status: "received", from: peer, kind: "note"))
+            return
+        }
         if type.hasPrefix("call") {
             call.signal(peer, envelope)
             return
@@ -581,12 +616,65 @@ final class AppModel {
 
     func send(_ text: String, to chatId: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty, peers[chatId]?.isBlocked != true else { return }
         let group = peers[chatId]?.isGroup == true
         let to = group ? members(chatId) : []
         record(chatId, Message(id: UUID().uuidString.lowercased(), out: true, text: String(text.prefix(Wire.maxText)),
                                ts: nowMs(), status: group && to.isEmpty ? "sent" : "pending", waiting: group ? to : nil))
         if group { flushGroup(chatId) } else { flush(chatId) }
+    }
+
+    // MARK: Blocking and deleting
+
+    func setBlocked(_ peer: String, _ blocked: Bool) {
+        guard peers[peer] != nil, peers[peer]?.isGroup != true else { return }
+        peers[peer]?.blocked = blocked ? true : nil
+        if blocked, call.peer == peer { call.hangUp() }
+        savePeers()
+    }
+
+    // Yours can be deleted for everyone (it becomes "deleted" on every side);
+    // anything can be deleted just here.
+    func deleteMessage(_ id: String, in chatId: String, forEveryone: Bool) {
+        var messages = chat(chatId)
+        guard let i = messages.firstIndex(where: { $0.id == id }) else { return }
+        let group = peers[chatId]?.isGroup == true
+        if forEveryone, messages[i].out, messages[i].offer == nil {
+            var envelope: [String: Any] = ["t": "unsend", "msg": id]
+            if group { envelope["group"] = chatId }
+            let to = group ? members(chatId) : [chatId]
+            if let net { Net.queue.async { for peer in to { net.send(peer, envelope) } } }
+            messages[i].kind = "deleted"
+            messages[i].text = ""
+            messages[i].status = "sent"
+            messages[i].waiting = nil
+            if i == messages.count - 1 { peers[chatId]?.lastText = "Message deleted" }
+        } else {
+            messages.remove(at: i)
+        }
+        chats[chatId] = messages
+        saveChat(chatId)
+        savePeers()
+    }
+
+    func deleteChat(_ chatId: String, forBoth: Bool) {
+        if forBoth, peers[chatId]?.isGroup != true, let net {
+            Net.queue.async { net.send(chatId, ["t": "clear"]) }
+        }
+        chats[chatId] = []
+        saveChat(chatId)
+        peers[chatId]?.lastText = ""
+        peers[chatId]?.unread = 0
+        savePeers()
+    }
+
+    // Sixty digits both people see the same if nobody is in between; the
+    // Linux app works them out the same way.
+    func safetyCode(_ peer: String) -> String {
+        let me = myId
+        let joined = me < peer ? me + peer : peer + me
+        let hash = Array(SHA256.hash(data: Data(joined.utf8)))
+        return (0..<12).map { i in String(format: "%05d", Int(hash[2 * i]) << 8 | Int(hash[2 * i + 1])) }.joined(separator: " ")
     }
 
     private func record(_ chatId: String, _ message: Message) {

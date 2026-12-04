@@ -39,7 +39,16 @@ QList<Message> Store::loadChat(const QString &peer) const {
             const int at = index.value(object.value("u").toString(), -1);
             if (at < 0)
                 continue;
-            if (object.contains("ack")) {
+            if (object.contains("del")) {
+                if (object.value("del").toString() == "all") {
+                    messages[at].kind = "deleted";
+                    messages[at].text.clear();
+                    messages[at].offer.clear();
+                    messages[at].offers.clear();
+                } else {
+                    messages[at].id.clear();   // dropped below
+                }
+            } else if (object.contains("ack")) {
                 messages[at].waiting.removeAll(object.value("ack").toString());
                 if (messages[at].waiting.isEmpty() && messages[at].status == "pending")
                     messages[at].status = "sent";
@@ -66,6 +75,7 @@ QList<Message> Store::loadChat(const QString &peer) const {
         index.insert(message.id, messages.size());
         messages.append(message);
     }
+    messages.removeIf([](const Message &m) { return m.id.isEmpty(); });
     return messages;
 }
 
@@ -101,6 +111,10 @@ bool Store::appendStatus(const QString &peer, const QString &id, const QString &
 
 bool Store::appendDelivery(const QString &group, const QString &id, const QString &member) const {
     return appendLine(group, QJsonObject{{"u", id}, {"ack", member}});
+}
+
+bool Store::appendRemoval(const QString &chat, const QString &id, bool forEveryone) const {
+    return appendLine(chat, QJsonObject{{"u", id}, {"del", forEveryone ? "all" : "me"}});
 }
 
 bool Store::removeChat(const QString &chat) const {

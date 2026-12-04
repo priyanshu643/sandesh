@@ -286,6 +286,71 @@ private slots:
         QCOMPARE(messages->index(0, 0).data(MessageModel::TextRole).toString(), QString("hello bob"));
     }
 
+    // --- Blocking and deleting
+
+    void blocksAndDeletes() {
+        QTemporaryDir a, b, downloads;
+        auto options = [&](const QString &dir) {
+            Backend::Options o;
+            o.dataDirectory = dir;
+            o.downloadDirectory = downloads.path();
+            o.ports = {0};
+            o.notifications = false;
+            o.discovery = false;
+            return o;
+        };
+        Backend alice(options(a.path())), bob(options(b.path()));
+        QVERIFY(alice.start() && bob.start());
+        QVERIFY(alice.setName("Alice") && bob.setName("Bob"));
+        alice.meet(bob.id(), "Bob", QHostAddress::LocalHost, bob.port());
+        bob.meet(alice.id(), "Alice", QHostAddress::LocalHost, alice.port());
+        auto *bobMessages = qobject_cast<QAbstractItemModel *>(bob.messages());
+        auto *aliceMessages = qobject_cast<QAbstractItemModel *>(alice.messages());
+        bob.selectPeer(alice.id());
+
+        // Delete for everyone leaves a placeholder on both sides.
+        alice.selectPeer(bob.id());
+        alice.sendText("oops, wrong chat");
+        QTRY_COMPARE(bobMessages->rowCount(), 1);
+        QTRY_COMPARE(aliceMessages->index(0, 0).data(MessageModel::StatusRole).toString(), QString("sent"));
+        alice.deleteMessage(aliceMessages->index(0, 0).data(MessageModel::IdRole).toString(), true);
+        QCOMPARE(aliceMessages->index(0, 0).data(MessageModel::KindRole).toString(), QString("deleted"));
+        QTRY_COMPARE(bobMessages->index(0, 0).data(MessageModel::KindRole).toString(), QString("deleted"));
+        QCOMPARE(bobMessages->index(0, 0).data(MessageModel::TextRole).toString(), QString());
+
+        // Delete for me only touches my side, and survives a reload.
+        bob.sendText("hey");
+        QTRY_COMPARE(aliceMessages->rowCount(), 2);
+        alice.deleteMessage(aliceMessages->index(0, 0).data(MessageModel::IdRole).toString(), false);
+        QCOMPARE(aliceMessages->rowCount(), 1);
+        QCOMPARE(bobMessages->rowCount(), 2);
+        Store store(a.path());
+        QCOMPARE(store.loadChat(bob.id()).size(), 1);
+        QCOMPARE(store.loadChat(bob.id()).first().kind, QString("deleted"));
+
+        // Blocked: nothing gets through, and you can't send.
+        alice.setBlocked(bob.id(), true);
+        QVERIFY(alice.currentBlocked());
+        bob.sendText("are you there?");
+        QTest::qWait(600);
+        QCOMPARE(aliceMessages->rowCount(), 1);
+        alice.sendText("can't send this");
+        QCOMPARE(aliceMessages->rowCount(), 1);
+        alice.setBlocked(bob.id(), false);
+
+        // Deleting the chat for both clears Bob's copy too.
+        alice.sendText("let's start over");
+        QTRY_COMPARE(bobMessages->index(0, 0).data(MessageModel::TextRole).toString(), QString("let's start over"));
+        alice.deleteChat(bob.id(), true);
+        QCOMPARE(aliceMessages->rowCount(), 0);
+        QTRY_COMPARE(bobMessages->rowCount(), 1);
+        QCOMPARE(bobMessages->index(0, 0).data(MessageModel::KindRole).toString(), QString("note"));
+
+        // Both sides see the same safety code.
+        QCOMPARE(alice.safetyCode(bob.id()), bob.safetyCode(alice.id()));
+        QCOMPARE(alice.safetyCode(bob.id()).size(), 71);
+    }
+
     // --- A group of three
 
     void groupsDeliverToEveryMember() {

@@ -22,6 +22,7 @@ struct Peer {
     bool online = false;
     bool pending = false;
     bool group = false;
+    bool blocked = false;
     QList<Member> members;
     qint64 rev = 0;
 };
@@ -33,7 +34,7 @@ class PeerModel : public QAbstractListModel {
 
 public:
     enum Role { IdRole = Qt::UserRole + 1, NameRole, LabelRole, InitialsRole, LastTextRole, LastTimeRole,
-                UnreadRole, OnlineRole, ColorRole, GroupRole, MembersRole };
+                UnreadRole, OnlineRole, ColorRole, GroupRole, MembersRole, BlockedRole };
 
     using QAbstractListModel::QAbstractListModel;
     int rowCount(const QModelIndex &parent = {}) const override;
@@ -61,6 +62,9 @@ public:
     void setPending(const QString &id, bool pending);
     void touch(const QString &id, const QString &text, qint64 ts, bool unread);
     void clearUnread(const QString &id);
+    void setBlocked(const QString &id, bool blocked);
+    bool isBlocked(const QString &id) const;
+    void clearLast(const QString &id);
 
 signals:
     void countChanged();
@@ -91,6 +95,7 @@ public:
     void setStatus(const QString &id, const QString &status);
     void refreshOffer(const QString &offer);
     void update(const Message &message);
+    void remove(const QString &id);
 
     std::function<QVariantMap(const Message &)> offerInfo;
     std::function<QString(const QString &)> nameOf;

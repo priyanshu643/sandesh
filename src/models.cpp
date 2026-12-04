@@ -16,7 +16,8 @@ int PeerModel::rowCount(const QModelIndex &parent) const { return parent.isValid
 QHash<int, QByteArray> PeerModel::roleNames() const {
     return {{IdRole, "peerId"}, {NameRole, "name"}, {LabelRole, "label"}, {InitialsRole, "initials"},
             {LastTextRole, "lastText"}, {LastTimeRole, "lastTime"}, {UnreadRole, "unread"},
-            {OnlineRole, "online"}, {ColorRole, "colorIndex"}, {GroupRole, "isGroup"}, {MembersRole, "membersText"}};
+            {OnlineRole, "online"}, {ColorRole, "colorIndex"}, {GroupRole, "isGroup"}, {MembersRole, "membersText"},
+            {BlockedRole, "blocked"}};
 }
 
 static QString initialsOf(const QString &name) {
@@ -42,6 +43,7 @@ QVariant PeerModel::data(const QModelIndex &index, int role) const {
     case OnlineRole: return peer.online;
     case ColorRole: return int(peer.id.left(2).toInt(nullptr, 16) % 6);
     case GroupRole: return peer.group;
+    case BlockedRole: return peer.blocked;
     case MembersRole: {
         QStringList names;
         for (const Member &member : peer.members)
@@ -73,6 +75,7 @@ void PeerModel::load(const QJsonObject &object) {
         peer.lastTs = qint64(value.value("lastTs").toDouble());
         peer.unread = value.value("unread").toInt();
         peer.pending = value.value("pending").toBool();
+        peer.blocked = value.value("blocked").toBool();
         if (!peer.name.isEmpty())
             m_peers.append(peer);
     }
@@ -86,6 +89,8 @@ QJsonObject PeerModel::toJson() const {
     for (const Peer &peer : m_peers) {
         QJsonObject value{{"name", peer.name}, {"lastText", peer.lastText}, {"lastTs", double(peer.lastTs)},
                           {"unread", peer.unread}, {"pending", peer.pending}};
+        if (peer.blocked)
+            value.insert("blocked", true);
         if (peer.group) {
             QJsonArray members;
             for (const Member &m : peer.members)
@@ -125,6 +130,28 @@ QString PeerModel::label(const QString &id) const {
         if (!other.group && other.id != id && other.name.compare(peer->name, Qt::CaseInsensitive) == 0)
             return QStringLiteral("%1 · %2").arg(peer->name, peer->id.left(4));
     return peer->name;
+}
+
+void PeerModel::setBlocked(const QString &id, bool blocked) {
+    const int row = indexOf(id);
+    if (row < 0 || m_peers[row].blocked == blocked)
+        return;
+    m_peers[row].blocked = blocked;
+    changed(row);
+}
+
+bool PeerModel::isBlocked(const QString &id) const {
+    const Peer *peer = find(id);
+    return peer && peer->blocked;
+}
+
+void PeerModel::clearLast(const QString &id) {
+    const int row = indexOf(id);
+    if (row < 0)
+        return;
+    m_peers[row].lastText.clear();
+    m_peers[row].unread = 0;
+    changed(row);
 }
 
 bool PeerModel::isOnline(const QString &id) const {
@@ -342,6 +369,16 @@ void MessageModel::update(const Message &message) {
         if (m_messages[i].id == message.id) {
             m_messages[i] = message;
             emit dataChanged(index(i), index(i));
+            return;
+        }
+}
+
+void MessageModel::remove(const QString &id) {
+    for (int i = 0; i < m_messages.size(); ++i)
+        if (m_messages[i].id == id) {
+            beginRemoveRows({}, i, i);
+            m_messages.removeAt(i);
+            endRemoveRows();
             return;
         }
 }

@@ -169,7 +169,9 @@ ApplicationWindow {
                                                                      : qsTr("Straight between computers, at network speed"))
                                       : backend.currentPeer.length === 0 ? qsTr("On this network")
                                       : backend.currentIsGroup ? backend.currentMembers
-                                      : backend.currentOnline ? qsTr("Here now") : qsTr("Not around right now")
+                                      : backend.currentBlocked ? qsTr("Blocked")
+                                      : (backend.currentOnline ? qsTr("Here now") : qsTr("Not around right now"))
+                                        + " · " + qsTr("End-to-end encrypted")
                             }
                         }
 
@@ -207,6 +209,38 @@ ApplicationWindow {
                             ToolTip.visible: hovered
                             ToolTip.text: qsTr("Leave the group")
                             onClicked: leaveDialog.open()
+                        }
+
+                        FlatButton {
+                            id: chatMenuButton
+                            visible: win.view === "chat" && backend.currentPeer.length > 0
+                            glyph: "\u{f01d9}"
+                            glyphSize: 17
+                            ToolTip.visible: hovered && !chatMenu.visible
+                            ToolTip.text: qsTr("More")
+                            onClicked: chatMenu.open()
+
+                            Menu {
+                                id: chatMenu
+                                y: chatMenuButton.height + 4
+                                MenuItem {
+                                    text: qsTr("Encryption")
+                                    visible: !backend.currentIsGroup
+                                    height: visible ? implicitHeight : 0
+                                    onTriggered: encryptionDialog.open()
+                                }
+                                MenuItem {
+                                    text: backend.currentBlocked ? qsTr("Unblock") : qsTr("Block")
+                                    visible: !backend.currentIsGroup
+                                    height: visible ? implicitHeight : 0
+                                    onTriggered: backend.currentBlocked ? backend.setBlocked(backend.currentPeer, false)
+                                                                        : blockDialog.open()
+                                }
+                                MenuItem {
+                                    text: qsTr("Delete chat…")
+                                    onTriggered: { deleteDialog.forBoth = false; deleteDialog.open() }
+                                }
+                            }
                         }
 
                         Segmented {
@@ -348,6 +382,90 @@ ApplicationWindow {
             text: qsTr("You'll stop getting its messages, and its chat is removed from this computer.")
         }
         onAccepted: backend.leaveGroup(backend.currentPeer)
+    }
+
+    Dialog {
+        id: blockDialog
+        anchors.centerIn: parent
+        modal: true
+        title: qsTr("Block %1?").arg(backend.currentName)
+        standardButtons: Dialog.Cancel | Dialog.Yes
+        width: Math.min(440, win.width - 48)
+        Label {
+            width: blockDialog.availableWidth
+            wrapMode: Text.Wrap
+            text: qsTr("Their messages, files, calls and streams won't reach you. They aren't told. You can unblock them from this menu anytime.")
+        }
+        onAccepted: backend.setBlocked(backend.currentPeer, true)
+    }
+
+    Dialog {
+        id: deleteDialog
+        property bool forBoth: false
+        anchors.centerIn: parent
+        modal: true
+        title: qsTr("Delete this chat?")
+        standardButtons: Dialog.Cancel | Dialog.Yes
+        width: Math.min(440, win.width - 48)
+        ColumnLayout {
+            width: deleteDialog.availableWidth
+            spacing: 10
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: backend.currentIsGroup ? qsTr("Every message in this group is removed from this computer. You stay in the group.")
+                                             : qsTr("Every message with %1 is removed from this computer.").arg(backend.currentName)
+            }
+            CheckBox {
+                visible: !backend.currentIsGroup
+                text: qsTr("Also delete it on %1's side").arg(backend.currentName)
+                checked: deleteDialog.forBoth
+                onToggled: deleteDialog.forBoth = checked
+            }
+        }
+        onAccepted: backend.deleteChat(backend.currentPeer, forBoth)
+    }
+
+    Dialog {
+        id: encryptionDialog
+        anchors.centerIn: parent
+        modal: true
+        title: qsTr("End-to-end encrypted")
+        standardButtons: Dialog.Ok
+        width: Math.min(460, win.width - 48)
+        ColumnLayout {
+            width: encryptionDialog.availableWidth
+            spacing: 14
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: qsTr("Messages, files, calls and streams with %1 go straight from this computer to theirs, locked with keys only your two devices hold. Nothing passes through a server.").arg(backend.currentName)
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: theme.subtle
+                text: qsTr("To be sure nobody is in between, check that %1 sees the same code in their Sandesh:").arg(backend.currentName)
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: code.implicitHeight + 24
+                radius: theme.radius
+                color: theme.surfaceHigh
+                Text {
+                    id: code
+                    anchors.centerIn: parent
+                    width: parent.width - 24
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    text: encryptionDialog.visible ? backend.safetyCode(backend.currentPeer) : ""
+                    font.family: "JetBrainsMono Nerd Font"
+                    font.pixelSize: 16
+                    lineHeight: 1.3
+                    color: theme.foreground
+                }
+            }
+        }
     }
 
     Dialog {

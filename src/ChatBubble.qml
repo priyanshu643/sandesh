@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 
 // One message. Yours are solid accent on the right; theirs are a raised
@@ -25,6 +26,8 @@ Item {
 
     readonly property bool isFile: kind === "file"
     readonly property bool isNote: kind === "note"
+    readonly property bool isDeleted: kind === "deleted"
+    readonly property string shownText: isDeleted ? (outgoing ? qsTr("You deleted this message") : qsTr("This message was deleted")) : text
     readonly property bool showSender: !outgoing && fromName.length > 0 && !grouped && !isNote
     readonly property real maxWidth: Math.min(560, width * 0.74)
     readonly property color ink: outgoing ? theme.accentForeground : theme.foreground
@@ -46,7 +49,8 @@ Item {
     Text {
         id: measure
         visible: false
-        text: bubble.text
+        text: bubble.shownText
+        font.italic: bubble.isDeleted
         font.pixelSize: 14
         textFormat: Text.PlainText
     }
@@ -61,7 +65,38 @@ Item {
                                                                   bubble.showSender ? sender.implicitWidth : 0) + 26)
         height: column.implicitHeight + 16
         radius: Math.min(theme.radius, 14)
-        color: bubble.outgoing ? theme.accentColor : theme.surfaceHigh
+        color: bubble.isDeleted ? "transparent" : bubble.outgoing ? theme.accentColor : theme.surfaceHigh
+        border.width: bubble.isDeleted ? 1 : 0
+        border.color: theme.line
+
+        // Right-click for Copy and Delete.
+        MouseArea {
+            anchors.fill: parent
+            z: 1   // above the text; it only takes the right button
+            acceptedButtons: Qt.RightButton
+            enabled: !bubble.isDeleted
+            onClicked: (mouse) => menu.popup()
+        }
+
+        Menu {
+            id: menu
+            MenuItem {
+                text: qsTr("Copy")
+                visible: !bubble.isFile
+                height: visible ? implicitHeight : 0
+                onTriggered: backend.copyText(bubble.text)
+            }
+            MenuItem {
+                text: qsTr("Delete for me")
+                onTriggered: backend.deleteMessage(bubble.messageId, false)
+            }
+            MenuItem {
+                text: qsTr("Delete for everyone")
+                visible: bubble.outgoing && !bubble.isFile
+                height: visible ? implicitHeight : 0
+                onTriggered: backend.deleteMessage(bubble.messageId, true)
+            }
+        }
 
         ColumnLayout {
             id: column
@@ -82,12 +117,14 @@ Item {
             TextEdit {
                 visible: !bubble.isFile
                 Layout.fillWidth: true
-                text: bubble.text
+                text: bubble.shownText
+                font.italic: bubble.isDeleted
+                persistentSelection: false
                 textFormat: TextEdit.PlainText
                 wrapMode: TextEdit.Wrap
                 readOnly: true
-                selectByMouse: true
-                color: bubble.ink
+                selectByMouse: !bubble.isDeleted
+                color: bubble.isDeleted ? theme.subtle : bubble.ink
                 selectionColor: bubble.outgoing ? theme.alpha(theme.accentForeground, 0.3) : theme.alpha(theme.accentColor, 0.5)
                 selectedTextColor: bubble.ink
                 font.pixelSize: 14

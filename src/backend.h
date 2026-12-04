@@ -33,6 +33,7 @@ class Backend : public QObject {
     Q_PROPERTY(bool currentOnline READ currentOnline NOTIFY currentChanged)
     Q_PROPERTY(bool currentIsGroup READ currentIsGroup NOTIFY currentChanged)
     Q_PROPERTY(QString currentMembers READ currentMembers NOTIFY currentChanged)
+    Q_PROPERTY(bool currentBlocked READ currentBlocked NOTIFY currentChanged)
     Q_PROPERTY(int currentIndex READ currentIndex NOTIFY currentChanged)
     Q_PROPERTY(int onlineCount READ onlineCount NOTIFY onlineChanged)
     Q_PROPERTY(int activeTransfers READ activeTransfers NOTIFY transfersChanged)
@@ -67,6 +68,7 @@ public:
     QString currentName() const { return m_peers.label(m_current); }
     bool currentOnline() const { return m_peers.isOnline(m_current); }
     bool currentIsGroup() const { return Protocol::isGroupId(m_current); }
+    bool currentBlocked() const { return m_peers.isBlocked(m_current); }
     QString currentMembers() const;
     int currentIndex() const { return m_peers.indexOf(m_current); }
     int onlineCount() const { return m_peers.onlineCount(); }
@@ -112,6 +114,18 @@ public:
     Q_INVOKABLE void leaveGroup(const QString &group);
     Q_INVOKABLE QVariantList people() const;
 
+    // Blocking: nothing from a blocked person reaches you (messages, files,
+    // calls, streams), and you can't message them until you unblock.
+    Q_INVOKABLE void setBlocked(const QString &peer, bool blocked);
+    // Deleting: a message (yours can be deleted for everyone), or a whole
+    // chat (with a person, for both of you if you like).
+    Q_INVOKABLE void deleteMessage(const QString &id, bool forEveryone);
+    Q_INVOKABLE void deleteChat(const QString &chat, bool forBoth);
+    Q_INVOKABLE void copyText(const QString &text) const;
+    // Sixty digits both people see the same, if nobody is in between.
+    Q_INVOKABLE QString safetyCode(const QString &peer) const;
+    static QString safetyCode(const QString &a, const QString &b);
+
 public slots:
     void open(const QString &peer);
 
@@ -131,6 +145,8 @@ private:
     void addProblem(const QString &problem, bool fatal = false);
     QList<Message> &chat(const QString &peer);
     void record(const QString &peer, const Message &message, bool unread);
+    void markDeleted(const QString &chat, Message &message);
+    void dropPending(const QString &chat, const QString &id);
     void queue(const QString &chat, const Message &message);
     void flushPending(const QString &recipient);
     void flushChat(const QString &chat);
