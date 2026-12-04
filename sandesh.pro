@@ -19,6 +19,7 @@ PKGCONFIG += wayland-client libpulse-simple
 SOURCES += src/wayland/wlr-screencopy-unstable-v1.c src/wayland/wlr-virtual-pointer-unstable-v1.c
 
 HEADERS += \
+    src/attach.h \
     src/backend.h \
     src/background.h \
     src/call.h \
@@ -32,6 +33,7 @@ HEADERS += \
     src/notifier.h \
     src/portalfilepicker.h \
     src/protocol.h \
+    src/remote.h \
     src/screengrab.h \
     src/speedmeter.h \
     src/store.h \
@@ -39,10 +41,12 @@ HEADERS += \
     src/theme.h \
     src/transfer.h \
     src/translator.h \
-    src/updater.h
+    src/updater.h \
+    src/virtualinput.h
 
 SOURCES += \
     src/main.cpp \
+    src/attach.cpp \
     src/backend.cpp \
     src/background.cpp \
     src/call.cpp \
@@ -55,13 +59,15 @@ SOURCES += \
     src/notifier.cpp \
     src/portalfilepicker.cpp \
     src/protocol.cpp \
+    src/remote.cpp \
     src/screengrab.cpp \
     src/store.cpp \
     src/systemaudio.cpp \
     src/theme.cpp \
     src/transfer.cpp \
     src/translator.cpp \
-    src/updater.cpp
+    src/updater.cpp \
+    src/virtualinput.cpp
 
 RESOURCES += src/resources.qrc
 

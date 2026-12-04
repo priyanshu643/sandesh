@@ -42,6 +42,8 @@ MediaStream::MediaStream(const QSslConfiguration &tls, const QString &peer, cons
         }
         m_socket->write(Protocol::encode(hello));
         m_socket->write(Protocol::encode({{"t", "media"}, {"call", id}}));
+        m_socket->write(m_early);
+        m_early.clear();
         m_ready = true;
         emit opened();
     });
@@ -60,15 +62,20 @@ MediaStream::~MediaStream() {
 }
 
 void MediaStream::send(int type, const QByteArray &data, qint64 backlog) {
-    if (!m_ready)
-        return;
-    const qint64 waiting = m_socket->bytesToWrite() + m_socket->encryptedBytesToWrite();
-    const bool sound = type == 1 || type == Live::Stereo;
-    if (waiting > (sound ? backlog * 4 : backlog))
-        return;
     char header[5];
     header[0] = char(type);
     qToBigEndian(quint32(data.size()), header + 1);
+    // Pictures are the only thing worth dropping; anything else (sound,
+    // keys, a terminal) waits for the connection.
+    const bool picture = type == Live::Picture;
+    if (!m_ready) {
+        if (!picture && m_early.size() < 4 * 1024 * 1024)
+            m_early.append(header, 5).append(data);
+        return;
+    }
+    const qint64 waiting = m_socket->bytesToWrite() + m_socket->encryptedBytesToWrite();
+    if (waiting > (picture ? backlog : backlog * 4))
+        return;
     m_socket->write(header, 5);
     m_socket->write(data);
 }

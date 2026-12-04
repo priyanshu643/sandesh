@@ -225,6 +225,32 @@ ApplicationWindow {
                                 id: chatMenu
                                 y: chatMenuButton.height + 4
                                 MenuItem {
+                                    text: qsTr("See their screen")
+                                    visible: !backend.currentIsGroup && backend.currentOnline && !backend.currentBlocked
+                                    height: visible ? implicitHeight : 0
+                                    enabled: backend.remote.state === "idle"
+                                    onTriggered: backend.remote.ask(backend.currentPeer, "screen")
+                                }
+                                MenuItem {
+                                    text: qsTr("Control their screen")
+                                    visible: !backend.currentIsGroup && backend.currentOnline && !backend.currentBlocked
+                                    height: visible ? implicitHeight : 0
+                                    enabled: backend.remote.state === "idle"
+                                    onTriggered: backend.remote.ask(backend.currentPeer, "control")
+                                }
+                                MenuItem {
+                                    text: qsTr("Open their terminal")
+                                    visible: !backend.currentIsGroup && backend.currentOnline && !backend.currentBlocked
+                                             && backend.remote.terminalAvailable
+                                    height: visible ? implicitHeight : 0
+                                    enabled: backend.remote.state === "idle"
+                                    onTriggered: backend.remote.ask(backend.currentPeer, "terminal")
+                                }
+                                MenuSeparator {
+                                    visible: !backend.currentIsGroup && backend.currentOnline
+                                    height: visible ? implicitHeight : 0
+                                }
+                                MenuItem {
                                     text: qsTr("Encryption")
                                     visible: !backend.currentIsGroup
                                     height: visible ? implicitHeight : 0
@@ -290,6 +316,73 @@ ApplicationWindow {
                         }
                         FlatButton { accent: true; text: qsTr("See what's new"); onClicked: updater.openRelease() }
                         FlatButton { glyph: "\u{f0156}"; onClicked: parent.parent.dismissedUpdate = true }
+                    }
+                }
+
+                // Someone has access to this computer, because you allowed it.
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 44
+                    visible: backend.remote.hosting.length > 0
+                    radius: theme.radius
+                    color: theme.red
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 14
+                        anchors.rightMargin: 6
+                        spacing: 10
+                        Text {
+                            text: "\u{f0026}"
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.pixelSize: 16
+                            color: "white"
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: backend.remote.hosting === "terminal" ? qsTr("%1 has your terminal").arg(backend.remote.guestName)
+                                  : backend.remote.hosting === "control" ? qsTr("%1 is controlling your screen").arg(backend.remote.guestName)
+                                  : qsTr("%1 can see your screen").arg(backend.remote.guestName)
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                            color: "white"
+                            elide: Text.ElideRight
+                        }
+                        FlatButton { accent: true; text: qsTr("Stop"); onClicked: backend.remote.stopHosting() }
+                    }
+                }
+
+                // You asked for someone's screen or terminal.
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 44
+                    visible: backend.remote.state === "asking" || (backend.remote.state === "open" && backend.remote.what === "terminal")
+                    radius: theme.radius
+                    color: theme.alpha(theme.accentColor, 0.12)
+                    border.width: 1
+                    border.color: theme.alpha(theme.accentColor, 0.5)
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 14
+                        anchors.rightMargin: 6
+                        spacing: 10
+                        BusyIndicator {
+                            visible: backend.remote.state === "asking"
+                            running: visible
+                            Layout.preferredWidth: 22
+                            Layout.preferredHeight: 22
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: backend.remote.state === "asking" ? qsTr("Waiting for %1 to allow it…").arg(backend.remote.peerName)
+                                                                    : qsTr("%1's terminal is open in a new window").arg(backend.remote.peerName)
+                            font.pixelSize: 13
+                            color: theme.foreground
+                            elide: Text.ElideRight
+                        }
+                        FlatButton {
+                            text: backend.remote.state === "asking" ? qsTr("Cancel") : qsTr("End")
+                            onClicked: backend.remote.end()
+                        }
                     }
                 }
 
@@ -375,7 +468,7 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     Layout.preferredHeight: problemText.implicitHeight + 22
                     visible: (backend.problem.length > 0 && !backend.broken) || backend.call.message.length > 0 && !win.inCall && callNote.shown
-                             || backend.live.message.length > 0
+                             || backend.live.message.length > 0 || backend.remote.message.length > 0
                     radius: theme.radius
                     color: theme.alpha(theme.red, 0.12)
                     border.width: 1
@@ -396,14 +489,15 @@ ApplicationWindow {
                             id: problemText
                             Layout.fillWidth: true
                             text: backend.problem.length > 0 ? backend.problem
-                                  : backend.live.message.length > 0 ? backend.live.message : backend.call.message
+                                  : backend.live.message.length > 0 ? backend.live.message
+                                  : backend.remote.message.length > 0 ? backend.remote.message : backend.call.message
                             wrapMode: Text.Wrap
                             font.pixelSize: 12
                             color: theme.foreground
                         }
                         FlatButton {
                             glyph: "\u{f0156}"
-                            onClicked: { backend.dismissProblem(); callNote.shown = false; backend.live.dismissMessage() }
+                            onClicked: { backend.dismissProblem(); callNote.shown = false; backend.live.dismissMessage(); backend.remote.dismissMessage() }
                         }
                     }
                 }
@@ -420,6 +514,11 @@ ApplicationWindow {
         }
 
         LiveOverlay {
+            anchors.fill: parent
+            onFullScreenToggled: win.visibility = win.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen
+        }
+
+        RemoteOverlay {
             anchors.fill: parent
             onFullScreenToggled: win.visibility = win.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen
         }
@@ -455,6 +554,54 @@ ApplicationWindow {
 
     GroupDialog { id: groupDialog }
     LiveDialog { id: liveDialog }
+
+    // Someone asks for your screen or terminal: nothing happens until you
+    // press Allow.
+    Dialog {
+        id: remoteDialog
+        anchors.centerIn: parent
+        modal: true
+        closePolicy: Popup.NoAutoClose
+        title: qsTr("Allow access?")
+        width: Math.min(460, win.width - 48)
+        ColumnLayout {
+            width: remoteDialog.availableWidth
+            spacing: 10
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                font.pixelSize: 16
+                font.weight: Font.DemiBold
+                text: backend.remote.request === "terminal" ? qsTr("%1 wants to open your terminal").arg(backend.remote.requestName)
+                      : backend.remote.request === "control" ? qsTr("%1 wants to control your screen").arg(backend.remote.requestName)
+                      : qsTr("%1 wants to see your screen").arg(backend.remote.requestName)
+            }
+            Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: backend.remote.request === "terminal"
+                  ? qsTr("They'll get a terminal on this computer, as you: they can run any command and open, change or delete your files. Only allow someone you trust. You can stop it anytime.")
+                  : backend.remote.request === "control"
+                  ? qsTr("They'll see everything on your screen and can use your mouse and keyboard. Only allow someone you trust. You can stop it anytime.")
+                  : qsTr("They'll see everything on your screen until you stop it. They can't click or type.")
+            }
+        }
+        footer: DialogButtonBox {
+            Button { text: qsTr("Deny"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            Button { text: qsTr("Allow"); DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
+        }
+        onAccepted: backend.remote.allow()
+        onRejected: backend.remote.deny()
+    }
+    Connections {
+        target: backend.remote
+        function onChanged() {
+            if (backend.remote.request.length > 0 && !remoteDialog.opened)
+                remoteDialog.open()
+            else if (backend.remote.request.length === 0 && remoteDialog.opened)
+                remoteDialog.close()
+        }
+    }
 
     Dialog {
         id: leaveDialog

@@ -14,6 +14,8 @@
 
 class Call;
 class Live;
+class QLocalSocket;
+class Remote;
 class Discovery;
 class FilePicker;
 class Notifier;
@@ -43,6 +45,7 @@ class Backend : public QObject {
     Q_PROPERTY(bool attentive READ attentive WRITE setAttentive NOTIFY attentiveChanged)
     Q_PROPERTY(QObject *call READ call CONSTANT)
     Q_PROPERTY(QObject *live READ live CONSTANT)
+    Q_PROPERTY(QObject *remote READ remote CONSTANT)
 
 public:
     struct Options {
@@ -81,6 +84,9 @@ public:
     Call *callObject() const { return m_call; }
     QObject *live() const;
     Live *liveObject() const { return m_live; }
+    QObject *remote() const;
+    Remote *remoteObject() const { return m_remote; }
+    void attachTerminal(const QString &id, QLocalSocket *socket);
     // A newer Sandesh is out: say so once, through Omarchy's notifications.
     void announceUpdate(const QString &version, const QString &url);
     bool attentive() const { return m_attentive; }
@@ -193,6 +199,7 @@ private:
     Notifier *m_notifier = nullptr;
     Call *m_call = nullptr;
     Live *m_live = nullptr;
+    Remote *m_remote = nullptr;
     QString m_pickingLiveFor;   // set while the file chooser is open for going live
     bool m_pickingLive = false;
     FilePicker *m_picker = nullptr;

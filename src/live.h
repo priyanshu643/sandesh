@@ -48,6 +48,7 @@ private:
     QSslSocket *m_socket;
     QString m_peer;
     bool m_ready = false;
+    QByteArray m_early;   // what was sent before the connection was up
 };
 
 // Going live, and watching others: share your screen with its sound, or

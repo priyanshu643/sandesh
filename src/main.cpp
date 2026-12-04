@@ -16,6 +16,7 @@
 #include <QTimer>
 #include <QUrl>
 
+#include "attach.h"
 #include "backend.h"
 #include "background.h"
 #include "identity.h"
@@ -66,6 +67,8 @@ int main(int argc, char *argv[]) {
     parser.addOption(backgroundOption);
     const QCommandLineOption quitOption("quit", "Quit the Sandesh that is running.");
     parser.addOption(quitOption);
+    const QCommandLineOption attachOption("attach", "Show someone's terminal you've been given (used internally).", "id");
+    parser.addOption(attachOption);
     parser.process(app);
 
     // One Sandesh per data folder: a second launch (a notification click, the
@@ -76,6 +79,10 @@ int main(int argc, char *argv[]) {
         runtime = QDir::tempPath();
     const QString socketPath = runtime + "/sandesh-" +
         QCryptographicHash::hash(dataDirectory.toUtf8(), QCryptographicHash::Sha1).toHex().left(12) + ".sock";
+    // A terminal window for someone else's computer: no window of our own.
+    if (parser.isSet(attachOption))
+        return runAttach(socketPath, parser.value(attachOption));
+
     const QByteArray request = parser.isSet(quitOption)       ? QByteArray("quit\n")
                                : parser.isSet(openOption)     ? "open " + parser.value(openOption).toUtf8() + "\n"
                                : parser.isSet(backgroundOption) ? QByteArray("stay\n")
@@ -142,6 +149,12 @@ int main(int argc, char *argv[]) {
         QObject::connect(client, &QLocalSocket::readyRead, client, [client, &backend] {
             while (client->canReadLine()) {
                 const QString line = QString::fromUtf8(client->readLine(256)).trimmed();
+                if (line.startsWith("attach ")) {
+                    // From here on it's a terminal window's keys and output.
+                    QObject::disconnect(client, &QLocalSocket::readyRead, client, nullptr);
+                    backend.attachTerminal(line.mid(7), client);
+                    return;
+                }
                 if (line.startsWith("open "))
                     backend.open(line.mid(5));
                 else if (line == "quit")
