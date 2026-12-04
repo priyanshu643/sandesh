@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Sandesh
+GenericName=Local Network Chat
+Comment=Chat and send files to people on the same Wi-Fi
+Exec=sandesh
+Icon=io.github.priyanshu643.Sandesh
+Terminal=false
+Categories=Network;Chat;FileTransfer;
+Keywords=chat;lan;wifi;share;send;files;transfer;
+StartupNotify=true
+StartupWMClass=io.github.priyanshu643.Sandesh

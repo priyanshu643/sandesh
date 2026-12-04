@@ -1,0 +1,23 @@
+pkgname=sandesh
+pkgver=0.1.0
+pkgrel=2
+pkgdesc='Chat and send files to people on the same Wi-Fi, no internet needed'
+arch=('x86_64' 'aarch64')
+license=('MIT')
+depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'qt6-imageformats' 'xdg-desktop-portal' 'openssl')
+makedepends=('gcc' 'make')
+source=()
+sha256sums=()
+
+build() {
+  cd "$startdir/.."
+  mkdir -p build
+  cd build
+  qmake6 PREFIX=/usr ../sandesh.pro
+  make -j"$(nproc)"
+}
+
+package() {
+  cd "$startdir/../build"
+  make INSTALL_ROOT="$pkgdir" install
+}

@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2026 priyanshu643 -->
+<component type="desktop-application">
+  <id>io.github.priyanshu643.Sandesh</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+
+  <name>Sandesh</name>
+  <summary>Chat and send files to people on your local network</summary>
+  <developer id="io.github.priyanshu643">
+    <name>priyanshu643</name>
+  </developer>
+
+  <description>
+    <p>
+      Sandesh lets you chat and share files with people on the same Wi-Fi or
+      cable, without the internet, a server, or an account. Your chats are
+      files on your own disk, so the app opens instantly.
+    </p>
+    <ul>
+      <li>Just a name: everyone on the network who opens Sandesh shows up by name</li>
+      <li>Private: messages and files go straight between computers, encrypted with TLS 1.3, and each install has its own key</li>
+      <li>Any size: send files or whole folders at the speed of your network, with live speed and time left</li>
+      <li>Resumes: a dropped transfer continues from the exact byte it stopped at</li>
+      <li>Received files are saved in Downloads/Sandesh</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">io.github.priyanshu643.Sandesh.desktop</launchable>
+  <provides>
+    <binary>sandesh</binary>
+  </provides>
+
+  <url type="homepage">https://github.com/priyanshu643/sandesh</url>
+  <url type="bugtracker">https://github.com/priyanshu643/sandesh/issues</url>
+  <url type="vcs-browser">https://github.com/priyanshu643/sandesh</url>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>Chatting and offering a folder</caption>
+      <image>https://raw.githubusercontent.com/priyanshu643/sandesh/v0.1.0/docs/screenshot.png</image>
+    </screenshot>
+  </screenshots>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#ffe66d</color>
+    <color type="primary" scheme_preference="dark">#5a4b00</color>
+  </branding>
+
+  <content_rating type="oars-1.1">
+    <content_attribute id="social-chat">intense</content_attribute>
+  </content_rating>
+
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+
+  <releases>
+    <release version="0.1.0" date="2026-12-04">
+      <description>
+        <p>First release: chat, file and folder transfer with resume, and live transfer speed.</p>
+      </description>
+    </release>
+  </releases>
+</component>
