@@ -23,7 +23,11 @@
       <li>Any size: send files or whole folders at the speed of your network, with live speed and time left</li>
       <li>Resumes: a dropped transfer continues from the exact byte it stopped at</li>
       <li>Groups: chat and share files with several people at once</li>
-      <li>Voice and video calls, straight between computers</li>
+      <li>Voice and video calls, straight between computers, that you can minimize while you chat</li>
+      <li>Go live: share your screen with its sound, or play a video or song for everyone to watch together</li>
+      <li>Help a friend: see or control their screen, or open their terminal, only after they allow it</li>
+      <li>Block people, delete messages or whole chats for both of you, and check a safety code</li>
+      <li>Keeps running in the background, so messages and calls always reach you</li>
       <li>Received files are saved in Downloads/Sandesh</li>
     </ul>
   </description>
@@ -40,7 +44,7 @@
   <screenshots>
     <screenshot type="default">
       <caption>Chatting in a group</caption>
-      <image>https://raw.githubusercontent.com/priyanshu643/sandesh/v0.2.0/docs/screenshot.png</image>
+      <image>https://raw.githubusercontent.com/priyanshu643/sandesh/v0.3.0/docs/screenshot.png</image>
     </screenshot>
   </screenshots>
 
@@ -62,6 +66,11 @@
   </requires>
 
   <releases>
+    <release version="0.3.0" date="2026-12-04">
+      <description>
+        <p>Go live with your screen and its sound, or play a video or song for everyone. See, control or open the terminal of a friend's computer after they allow it. Block people, delete messages and chats for both sides, and check the safety code. Calls can be minimized and sound smoother, and Sandesh keeps running in the background and starts when you log in.</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-04">
       <description>
         <p>Groups for chatting and sharing files with several people, voice and video calls, a notice when a new version is out, and a flat new look that follows your theme.</p>

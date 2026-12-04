@@ -19,7 +19,20 @@ Omarchy) and on iPhone, and they all talk to each other.
 - **Groups.** Make a group, chat with everyone in it, and share files with
   all of them at once. Each person gets them straight from you.
 - **Voice and video calls.** Call anyone on the network, straight between
-  the two devices, with no internet involved.
+  the two devices, with no internet involved. Minimize a call to a small
+  card and keep chatting.
+- **Go live.** Share your screen with its sound (a game, a video), or play
+  a movie or a song from Sandesh for everyone to watch or hear together.
+  Everyone on the network, or just one chat, gets a notification and can
+  watch on Linux or iPhone.
+- **Help a friend.** From a chat's menu, ask to see someone's screen,
+  control it, or open their terminal, without walking over. Nothing happens
+  until they press **Allow**, a red bar shows them who has access, and
+  either of you can stop it anytime.
+- **Block and delete.** Block someone and nothing from them reaches you.
+  Delete a message for everyone, or a whole chat for both of you. Copy
+  messages. Each chat shows a safety code you can compare to be sure
+  nobody is in between.
 - **Yours on disk.** Everything lives in `~/.local/share/sandesh`, and
   received files go to `~/Downloads/Sandesh`.
 - **Omarchy-native.** Follows the current theme live (colors, light or dark,
@@ -41,12 +54,12 @@ Omarchy) and on iPhone, and they all talk to each other.
 
 ### Omarchy / Arch Linux: ready-made package (easiest)
 
-1. Download `sandesh-0.2.0-1-x86_64.pkg.tar.zst` from the
+1. Download `sandesh-0.3.0-1-x86_64.pkg.tar.zst` from the
    [latest release](https://github.com/priyanshu643/sandesh/releases/latest).
 2. Install it from the folder you downloaded it to:
 
    ```sh
-   sudo pacman -U sandesh-0.2.0-1-x86_64.pkg.tar.zst
+   sudo pacman -U sandesh-0.3.0-1-x86_64.pkg.tar.zst
    ```
 
 3. Open **Sandesh** from the app launcher (`Super + Space` on Omarchy) and
@@ -67,7 +80,8 @@ asks for your password.
 ### Any other Linux distro, from source
 
 You need Qt 6 (base, declarative, wayland, imageformats, multimedia),
-OpenSSL development files, and a C++17 compiler.
+OpenSSL, Wayland and PulseAudio (libpulse) development files, pkg-config,
+and a C++17 compiler. Controlling someone's keyboard uses `wtype`.
 
 ```sh
 git clone https://github.com/priyanshu643/sandesh
@@ -81,17 +95,21 @@ sudo make install
 
 1. Install Flatpak if you don't have it (`sudo pacman -S flatpak` on Arch,
    or see [flatpak.org/setup](https://flatpak.org/setup/)).
-2. Download `sandesh-0.2.0-x86_64.flatpak` from the
+2. Download `sandesh-0.3.0-x86_64.flatpak` from the
    [latest release](https://github.com/priyanshu643/sandesh/releases/latest).
 3. Install and open it:
 
    ```sh
-   flatpak install --user sandesh-0.2.0-x86_64.flatpak
+   flatpak install --user sandesh-0.3.0-x86_64.flatpak
    flatpak run io.github.priyanshu643.Sandesh
    ```
 
 If you already installed the Arch package, remove it first
 (`sudo pacman -R sandesh`) so the launcher doesn't show Sandesh twice.
+
+The Flatpak can't open terminals (there's no shell of yours inside it to
+offer, and no terminal app to show one in), and typing on someone else's
+screen needs `wtype` on the host. For those, use the Arch package.
 
 ### iPhone
 
@@ -116,6 +134,10 @@ With a free Apple ID the app stops opening after 7 days. Run the same command
 again to reinstall it; your chats stay. Received files are in **Files → On My
 iPhone → Sandesh**. To get messages and calls while Sandesh is in the
 background, leave **Keep running in the background** on in Account.
+
+On iPhone you can watch anyone who goes live, and block, delete and copy
+like on Linux. Apple doesn't let apps share or control an iPhone's screen,
+so going live and remote help start from Linux.
 
 ### Flathub
 
@@ -210,6 +232,24 @@ network is isolating clients.
   its own encrypted connection to the other and streams raw 48 kHz audio and
   JPEG video frames. On a LAN that's only a few Mbps, and there's no codec to
   get wrong between Linux and iPhone.
+- **Going live:** the screen is copied straight from the compositor
+  (wlr-screencopy, the way Omarchy's screenshot tool does it, so there's no
+  extra picker), the sound from the speakers' monitor, and a video or song
+  is played by Sandesh itself. Each viewer gets its own encrypted connection
+  with JPEG pictures (about 15 a second, 1280 wide) and 48 kHz stereo sound;
+  pictures are skipped for a viewer whose Wi‑Fi can't keep up.
+- **Remote help:** a request shows an Allow/Deny prompt on the other
+  computer. Allowed, their screen comes over like a stream; control sends
+  mouse moves and clicks to a virtual pointer and keys through `wtype`; a
+  terminal is their login shell on a pty, shown in a terminal window on
+  your side.
+- **Blocking and deleting:** a blocked person's messages, files, calls and
+  streams are dropped on arrival. Deleting for everyone sends a small
+  "unsend" that the other side turns into "This message was deleted";
+  deleting a chat for both asks theirs to clear it too.
+- **Safety code:** sixty digits from a SHA-256 of both people's key
+  fingerprints. If both screens show the same code, the keys are the ones
+  each side expects.
 - **Storage:** `profile.json`, `peers.json`, `chats/<id>.jsonl` (append-only),
   `transfers/<id>.json`, and `identity/` (the key, readable only by you).
 

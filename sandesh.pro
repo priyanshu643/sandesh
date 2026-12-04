@@ -5,7 +5,7 @@ TARGET = sandesh
 TEMPLATE = app
 
 APP_ID = io.github.priyanshu643.Sandesh
-VERSION = 0.2.0
+VERSION = 0.3.0
 DEFINES += SANDESH_APP_ID=\\\"$$APP_ID\\\" SANDESH_VERSION=\\\"$$VERSION\\\"
 
 # Keys and certificates are made with OpenSSL's library, which Qt's TLS
