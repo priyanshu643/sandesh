@@ -10,3 +10,8 @@ Categories=Network;Chat;FileTransfer;
 Keywords=chat;lan;wifi;share;send;files;transfer;
 StartupNotify=true
 StartupWMClass=io.github.priyanshu643.Sandesh
+Actions=Quit;
+
+[Desktop Action Quit]
+Name=Quit Sandesh
+Exec=sandesh --quit

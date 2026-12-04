@@ -8,6 +8,7 @@ Panel {
     id: panel
 
     signal newGroup()
+    signal quit()
 
     ColumnLayout {
         anchors.fill: parent
@@ -53,6 +54,30 @@ Panel {
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("New group (Ctrl+G)")
                 onClicked: panel.newGroup()
+            }
+            FlatButton {
+                id: moreButton
+                glyph: "\u{f01d9}"
+                glyphSize: 17
+                ToolTip.visible: hovered && !moreMenu.visible
+                ToolTip.text: qsTr("More")
+                onClicked: moreMenu.open()
+
+                Menu {
+                    id: moreMenu
+                    y: moreButton.height + 4
+                    MenuItem {
+                        text: qsTr("Start when I log in")
+                        checkable: true
+                        checked: keepAlive.startAtLogin
+                        onToggled: keepAlive.startAtLogin = checked
+                    }
+                    MenuSeparator {}
+                    MenuItem {
+                        text: qsTr("Quit Sandesh")
+                        onTriggered: panel.quit()
+                    }
+                }
             }
         }
 

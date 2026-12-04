@@ -25,6 +25,10 @@ Omarchy) and on iPhone, and they all talk to each other.
 - **Omarchy-native.** Follows the current theme live (colors, light or dark,
   window rounding) and posts Omarchy notifications. Clicking one opens that
   chat. The look is flat and quiet, in the style of Khata.
+- **Always reachable.** Closing the window doesn't quit Sandesh: it keeps
+  running in the background and starts by itself when you log in, so
+  messages, calls and files reach you anytime. Turn that off under **⋮ → Start
+  when I log in**; quit with Ctrl+Q, **⋮ → Quit Sandesh**, or `sandesh --quit`.
 - **Tells you about updates.** Twice a day Sandesh asks GitHub whether a newer
   version is out, and says so once. That's the only thing it ever sends to the
   internet; set `SANDESH_NO_UPDATE_CHECK=1` to turn it off.
@@ -156,7 +160,7 @@ nmcli con up sandesh-direct
 | Ctrl+Shift+V | Video call |
 | Esc | Close the help, or stop typing |
 | ? or F1 | Show the shortcuts |
-| Ctrl+Q | Quit (asks first while files are moving) |
+| Ctrl+Q | Quit (asks first while files are moving). Closing the window keeps Sandesh running |
 
 You can also drop files or folders onto a chat to send them.
 

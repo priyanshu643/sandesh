@@ -9,7 +9,7 @@ ApplicationWindow {
     height: 740
     minimumWidth: 760
     minimumHeight: 480
-    visible: true
+    visible: !startHidden
     title: backend.currentName.length > 0 ? qsTr("Sandesh — %1").arg(backend.currentName) : "Sandesh"
     color: theme.background
 
@@ -46,11 +46,10 @@ ApplicationWindow {
         value: win.active && win.view === "chat" && backend.ready
     }
 
-    onClosing: (close) => {
-        if (backend.activeTransfers > 0 && !quitDialog.confirmed) {
-            close.accepted = false
-            quitDialog.open()
-        }
+    // Closing only hides the window; Sandesh keeps running in the background.
+    onClosing: {
+        if (keepAlive.firstHide())
+            backend.stillRunning()
     }
 
     Shortcut { sequence: "?"; enabled: !win.typing; context: Qt.ApplicationShortcut; onActivated: win.helpVisible = !win.helpVisible }
@@ -115,6 +114,7 @@ ApplicationWindow {
                 Layout.preferredWidth: Math.max(250, Math.min(320, win.width * 0.27))
                 Layout.fillHeight: true
                 onNewGroup: groupDialog.start(false)
+                onQuit: win.requestQuit()
             }
 
             ColumnLayout {

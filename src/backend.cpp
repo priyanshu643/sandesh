@@ -1277,6 +1277,13 @@ void Backend::notify(const QString &key, const QString &peer, const QString &sum
         m_notifier->show(key, summary, body, glyph, peer);
 }
 
+void Backend::stillRunning() {
+    if (m_notifier)
+        m_notifier->show("background", tr("Sandesh is still running"),
+                         tr("You'll still get messages, calls and files. To quit, press Ctrl+Q in Sandesh."),
+                         MessageGlyph, QString());
+}
+
 void Backend::savePeersSoon() { m_savePeers.start(); }
 
 QObject *Backend::call() const { return m_call; }

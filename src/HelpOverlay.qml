@@ -21,7 +21,7 @@ Item {
         ["Ctrl+Shift+V", qsTr("Video call")],
         ["Esc", qsTr("Close this, or stop typing")],
         ["? / F1", qsTr("Show these shortcuts")],
-        ["Ctrl+Q", qsTr("Quit")]
+        ["Ctrl+Q", qsTr("Quit (closing the window keeps Sandesh running)")]
     ]
 
     opacity: visible ? 1 : 0

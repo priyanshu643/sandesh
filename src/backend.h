@@ -103,6 +103,7 @@ public:
     Q_INVOKABLE void resume(const QString &id);
     Q_INVOKABLE void openFolder(const QString &id);
     Q_INVOKABLE void dismissProblem();
+    Q_INVOKABLE void stillRunning();
 
     // Groups: everyone in one gets every message and file, straight from the
     // sender. Creating one tells the others right away.

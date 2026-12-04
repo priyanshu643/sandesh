@@ -13,9 +13,11 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QUrl>
 
 #include "backend.h"
+#include "background.h"
 #include "identity.h"
 #include "portalfilepicker.h"
 #include "theme.h"
@@ -36,8 +38,12 @@ static void raise(QQuickWindow *window) {
     window->show();
     window->raise();
     window->requestActivate();
+    // A window that was hidden needs a moment to be mapped again first.
     if (!qEnvironmentVariableIsEmpty("HYPRLAND_INSTANCE_SIGNATURE"))
-        QProcess::startDetached("hyprctl", {"dispatch", "focuswindow", QStringLiteral("class:^(%1)$").arg(SANDESH_APP_ID)});
+        QTimer::singleShot(200, [] {
+            QProcess::startDetached("hyprctl", {"dispatch", QStringLiteral("hl.dsp.focus({ window = \"pid:%1\" })")
+                                                                .arg(QCoreApplication::applicationPid())});
+        });
 }
 
 int main(int argc, char *argv[]) {
@@ -56,6 +62,10 @@ int main(int argc, char *argv[]) {
     parser.addVersionOption();
     const QCommandLineOption openOption("open", "Open the chat with this person.", "id");
     parser.addOption(openOption);
+    const QCommandLineOption backgroundOption("background", "Start without showing the window.");
+    parser.addOption(backgroundOption);
+    const QCommandLineOption quitOption("quit", "Quit the Sandesh that is running.");
+    parser.addOption(quitOption);
     parser.process(app);
 
     // One Sandesh per data folder: a second launch (a notification click, the
@@ -66,7 +76,10 @@ int main(int argc, char *argv[]) {
         runtime = QDir::tempPath();
     const QString socketPath = runtime + "/sandesh-" +
         QCryptographicHash::hash(dataDirectory.toUtf8(), QCryptographicHash::Sha1).toHex().left(12) + ".sock";
-    const QByteArray request = parser.isSet(openOption) ? "open " + parser.value(openOption).toUtf8() + "\n" : "raise\n";
+    const QByteArray request = parser.isSet(quitOption)       ? QByteArray("quit\n")
+                               : parser.isSet(openOption)     ? "open " + parser.value(openOption).toUtf8() + "\n"
+                               : parser.isSet(backgroundOption) ? QByteArray("stay\n")
+                                                              : QByteArray("raise\n");
     {
         QLocalSocket probe;
         probe.connectToServer(socketPath);
@@ -77,6 +90,12 @@ int main(int argc, char *argv[]) {
             return 0;
         }
     }
+    if (parser.isSet(quitOption))
+        return 0;
+
+    // Closing the window only hides it, so messages, calls and files keep
+    // arriving. Ctrl+Q (or "sandesh --quit") really quits.
+    app.setQuitOnLastWindowClosed(false);
 
     QQuickStyle::setStyle("Material");
 
@@ -106,6 +125,9 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
     engine.rootContext()->setContextProperty("updater", &updater);
+    Background background(dataDirectory + "/background.json", !qEnvironmentVariableIsSet("SANDESH_HOME"));
+    engine.rootContext()->setContextProperty("keepAlive", &background);
+    engine.rootContext()->setContextProperty("startHidden", parser.isSet(backgroundOption));
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
@@ -122,6 +144,10 @@ int main(int argc, char *argv[]) {
                 const QString line = QString::fromUtf8(client->readLine(256)).trimmed();
                 if (line.startsWith("open "))
                     backend.open(line.mid(5));
+                else if (line == "quit")
+                    QCoreApplication::quit();
+                else if (line == "stay")
+                    continue;
                 else
                     emit backend.raiseRequested();
             }

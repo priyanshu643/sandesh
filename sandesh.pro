@@ -14,6 +14,7 @@ LIBS += -lcrypto
 
 HEADERS += \
     src/backend.h \
+    src/background.h \
     src/call.h \
     src/discovery.h \
     src/filepicker.h \
@@ -34,6 +35,7 @@ HEADERS += \
 SOURCES += \
     src/main.cpp \
     src/backend.cpp \
+    src/background.cpp \
     src/call.cpp \
     src/discovery.cpp \
     src/format.cpp \
