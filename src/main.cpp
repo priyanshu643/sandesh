@@ -20,6 +20,7 @@
 #include "portalfilepicker.h"
 #include "theme.h"
 #include "translator.h"
+#include "updater.h"
 
 static quint16 portFromEnvironment(const char *name, quint16 fallback) {
     bool ok = false;
@@ -95,11 +96,16 @@ int main(int argc, char *argv[]) {
     Backend backend(options, &picker);
     backend.start();
 
+    Updater updater(SANDESH_VERSION, dataDirectory + "/update.json");
+    QObject::connect(&updater, &Updater::found, &backend, &Backend::announceUpdate);
+    updater.start();
+
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
+    engine.rootContext()->setContextProperty("updater", &updater);
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;

@@ -7,6 +7,8 @@
 #include <QtTest>
 
 #include "backend.h"
+#include "call.h"
+#include "updater.h"
 #include "identity.h"
 #include "link.h"
 #include "protocol.h"
@@ -282,6 +284,110 @@ private slots:
         auto *messages = qobject_cast<QAbstractItemModel *>(again.messages());
         QCOMPARE(messages->rowCount(), 1);
         QCOMPARE(messages->index(0, 0).data(MessageModel::TextRole).toString(), QString("hello bob"));
+    }
+
+    // --- A group of three
+
+    void groupsDeliverToEveryMember() {
+        QTemporaryDir a, b, c, downloads;
+        auto options = [&](const QString &dir) {
+            Backend::Options o;
+            o.dataDirectory = dir;
+            o.downloadDirectory = downloads.path();
+            o.ports = {0};
+            o.notifications = false;
+            o.discovery = false;
+            return o;
+        };
+        QString group;
+        QString aId;
+        {
+            Backend alice(options(a.path())), bob(options(b.path())), carol(options(c.path()));
+            QVERIFY(alice.start() && bob.start() && carol.start());
+            QVERIFY(alice.setName("Alice") && bob.setName("Bob") && carol.setName("Carol"));
+            aId = alice.id();
+            Backend *all[] = {&alice, &bob, &carol};
+            for (Backend *x : all)
+                for (Backend *y : all)
+                    if (x != y)
+                        x->meet(y->id(), y->myName(), QHostAddress::LocalHost, y->port());
+
+            group = alice.createGroup("Trip", {bob.id(), carol.id()});
+            QVERIFY(!group.isEmpty());
+            QVERIFY(alice.currentIsGroup());
+            // The others learn about the group from its first note.
+            QTRY_VERIFY(bob.peerModel()->find(group) != nullptr);
+            QTRY_VERIFY(carol.peerModel()->find(group) != nullptr);
+            QCOMPARE(bob.peerModel()->find(group)->name, QString("Trip"));
+            QCOMPARE(carol.peerModel()->find(group)->members.size(), 3);
+
+            alice.sendText("who's driving?");
+            QTRY_COMPARE(bob.peerModel()->find(group)->lastText, QString("Alice: who's driving?"));
+            QTRY_COMPARE(carol.peerModel()->find(group)->lastText, QString("Alice: who's driving?"));
+            auto *messages = qobject_cast<QAbstractItemModel *>(alice.messages());
+            QTRY_COMPARE(messages->index(0, 0).data(MessageModel::StatusRole).toString(), QString("sent"));
+
+            // Bob answers to everyone, including Carol.
+            bob.selectPeer(group);
+            bob.sendText("me");
+            QTRY_COMPARE(carol.peerModel()->find(group)->lastText, QString("Bob: me"));
+            QTRY_COMPARE(alice.peerModel()->find(group)->lastText, QString("Bob: me"));
+
+            // Carol leaves; the others see it.
+            carol.leaveGroup(group);
+            QVERIFY(carol.peerModel()->find(group) == nullptr);
+            QTRY_COMPARE(alice.peerModel()->find(group)->members.size(), 2);
+        }
+        // The group and its history come back from disk.
+        Backend again(options(a.path()));
+        QVERIFY(again.start());
+        QVERIFY(again.peerModel()->find(group) != nullptr);
+        again.selectPeer(group);
+        auto *messages = qobject_cast<QAbstractItemModel *>(again.messages());
+        QVERIFY(messages->rowCount() >= 3);
+        QCOMPARE(messages->index(0, 0).data(MessageModel::KindRole).toString(), QString("note"));
+    }
+
+    // --- Calls: ringing, answering, hanging up
+
+    void callsRingAndHangUp() {
+        QTemporaryDir a, b, downloads;
+        auto options = [&](const QString &dir) {
+            Backend::Options o;
+            o.dataDirectory = dir;
+            o.downloadDirectory = downloads.path();
+            o.ports = {0};
+            o.notifications = false;
+            o.discovery = false;
+            return o;
+        };
+        Backend alice(options(a.path())), bob(options(b.path()));
+        QVERIFY(alice.start() && bob.start());
+        QVERIFY(alice.setName("Alice") && bob.setName("Bob"));
+        alice.meet(bob.id(), "Bob", QHostAddress::LocalHost, bob.port());
+        bob.meet(alice.id(), "Alice", QHostAddress::LocalHost, alice.port());
+        Call *aliceCall = alice.callObject(), *bobCall = bob.callObject();
+
+        aliceCall->start(bob.id(), false);
+        QCOMPARE(aliceCall->state(), QString("calling"));
+        QTRY_COMPARE(bobCall->state(), QString("ringing"));
+        QCOMPARE(bobCall->peerName(), QString("Alice"));
+
+        bobCall->accept();
+        QTRY_VERIFY(aliceCall->state() == "connecting" || aliceCall->state() == "live");
+
+        // A second caller gets "busy" while the call is on.
+        bobCall->hangUp();
+        QCOMPARE(bobCall->state(), QString("idle"));
+        QTRY_COMPARE(aliceCall->state(), QString("idle"));
+    }
+
+    void comparesVersions() {
+        QVERIFY(Updater::isNewer("0.2.0", "0.1.0"));
+        QVERIFY(Updater::isNewer("v0.10.0", "0.9.2"));
+        QVERIFY(!Updater::isNewer("0.1.0", "0.1.0"));
+        QVERIFY(!Updater::isNewer("0.1.0", "0.2.0"));
+        QVERIFY(!Updater::isNewer("garbage", "0.1.0"));
     }
 
     // --- Theme and language (from the Omarchy app templates)

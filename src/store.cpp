@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -23,7 +24,7 @@ bool Store::writeAtomic(const QString &path, const QByteArray &data) {
 
 QList<Message> Store::loadChat(const QString &peer) const {
     QList<Message> messages;
-    if (!Protocol::isPeerId(peer))
+    if (!Protocol::isChatId(peer))
         return messages;
     QFile file(m_directory + "/chats/" + peer + ".jsonl");
     if (!file.open(QIODevice::ReadOnly))
@@ -36,8 +37,15 @@ QList<Message> Store::loadChat(const QString &peer) const {
             continue;
         if (object.contains("u")) {
             const int at = index.value(object.value("u").toString(), -1);
-            if (at >= 0)
+            if (at < 0)
+                continue;
+            if (object.contains("ack")) {
+                messages[at].waiting.removeAll(object.value("ack").toString());
+                if (messages[at].waiting.isEmpty() && messages[at].status == "pending")
+                    messages[at].status = "sent";
+            } else {
                 messages[at].status = object.value("st").toString();
+            }
             continue;
         }
         Message message;
@@ -48,6 +56,11 @@ QList<Message> Store::loadChat(const QString &peer) const {
         message.status = object.value("st").toString();
         message.kind = object.value("k").toString("text");
         message.offer = object.value("o").toString();
+        message.from = object.value("f").toString();
+        for (const QJsonValue &v : object.value("os").toArray())
+            message.offers.append(v.toString());
+        for (const QJsonValue &v : object.value("to").toArray())
+            message.waiting.append(v.toString());
         if (message.id.isEmpty() || index.contains(message.id))
             continue;
         index.insert(message.id, messages.size());
@@ -57,7 +70,7 @@ QList<Message> Store::loadChat(const QString &peer) const {
 }
 
 bool Store::appendLine(const QString &peer, const QJsonObject &object) const {
-    if (!Protocol::isPeerId(peer))
+    if (!Protocol::isChatId(peer))
         return false;
     QDir().mkpath(m_directory + "/chats");
     QFile file(m_directory + "/chats/" + peer + ".jsonl");
@@ -73,11 +86,25 @@ bool Store::appendMessage(const QString &peer, const Message &message) const {
         object.insert("k", message.kind);
         object.insert("o", message.offer);
     }
+    if (!message.from.isEmpty())
+        object.insert("f", message.from);
+    if (!message.offers.isEmpty())
+        object.insert("os", QJsonArray::fromStringList(message.offers));
+    if (!message.waiting.isEmpty())
+        object.insert("to", QJsonArray::fromStringList(message.waiting));
     return appendLine(peer, object);
 }
 
 bool Store::appendStatus(const QString &peer, const QString &id, const QString &status) const {
     return appendLine(peer, QJsonObject{{"u", id}, {"st", status}});
+}
+
+bool Store::appendDelivery(const QString &group, const QString &id, const QString &member) const {
+    return appendLine(group, QJsonObject{{"u", id}, {"ack", member}});
+}
+
+bool Store::removeChat(const QString &chat) const {
+    return Protocol::isChatId(chat) && QFile::remove(m_directory + "/chats/" + chat + ".jsonl");
 }
 
 QJsonObject Store::loadPeers() const {

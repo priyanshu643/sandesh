@@ -28,6 +28,11 @@ class Theme : public QObject {
     Q_PROPERTY(QColor blue READ blue NOTIFY changed)
     Q_PROPERTY(QColor magenta READ magenta NOTIFY changed)
     Q_PROPERTY(QColor cyan READ cyan NOTIFY changed)
+    // Flat surfaces, Khata style: a raised panel, a slightly brighter one for
+    // rows and bubbles, hairlines, and quiet text.
+    Q_PROPERTY(QColor surfaceHigh READ surfaceHigh NOTIFY changed)
+    Q_PROPERTY(QColor line READ line NOTIFY changed)
+    Q_PROPERTY(QColor subtle READ subtle NOTIFY changed)
 
 public:
     explicit Theme(const QString &currentDirectory = {}, QObject *parent = nullptr, const QString &hyprctl = {});
@@ -49,6 +54,13 @@ public:
     QColor blue() const { return color("blue"); }
     QColor magenta() const { return color("magenta"); }
     QColor cyan() const { return color("cyan"); }
+    QColor surfaceHigh() const { return mix(surface(), foreground(), m_light ? 0.05 : 0.06); }
+    QColor line() const { return alpha(foreground(), m_light ? 0.14 : 0.09); }
+    QColor subtle() const { return alpha(foreground(), 0.58); }
+    static QColor mix(const QColor &a, const QColor &b, qreal t) {
+        return QColor::fromRgbF(a.redF() + (b.redF() - a.redF()) * t, a.greenF() + (b.greenF() - a.greenF()) * t,
+                                a.blueF() + (b.blueF() - a.blueF()) * t);
+    }
 
     // A theme color with some transparency, for glass tints in QML.
     Q_INVOKABLE QColor alpha(const QColor &color, qreal alpha) const;

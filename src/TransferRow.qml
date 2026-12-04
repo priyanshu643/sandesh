@@ -25,9 +25,9 @@ Rectangle {
 
     height: 104
     radius: theme.radius
-    color: Qt.rgba(1, 1, 1, theme.light ? 0.4 : 0.045)
+    color: theme.surfaceHigh
     border.width: 1
-    border.color: moving ? theme.alpha(theme.accentColor, 0.4) : Qt.rgba(1, 1, 1, theme.light ? 0.7 : 0.08)
+    border.color: moving ? theme.alpha(theme.accentColor, 0.5) : theme.line
     Behavior on border.color { ColorAnimation { duration: 200 } }
 
     RowLayout {
@@ -51,9 +51,9 @@ Rectangle {
             Rectangle {
                 width: 20; height: 20; radius: 10
                 x: parent.width - 14; y: parent.height - 14
-                color: theme.background
+                color: theme.surface
                 border.width: 1
-                border.color: Qt.rgba(1, 1, 1, 0.12)
+                border.color: theme.line
                 Text {
                     anchors.centerIn: parent
                     text: row.outgoing ? "\u{f005d}" : "\u{f0045}"
@@ -81,7 +81,7 @@ Rectangle {
                 Text {
                     text: row.sizeText
                     font.pixelSize: 12
-                    color: theme.alpha(theme.foreground, 0.6)
+                    color: theme.subtle
                 }
             }
 
@@ -92,7 +92,7 @@ Rectangle {
                 Layout.fillWidth: true
                 height: 6
                 radius: 3
-                color: Qt.rgba(1, 1, 1, theme.light ? 0.5 : 0.08)
+                color: theme.line
                 clip: true
 
                 Rectangle {
@@ -101,30 +101,9 @@ Rectangle {
                     radius: 3
                     width: Math.max(row.progress > 0 ? 6 : 0, track.width * Math.min(1, row.progress))
                     Behavior on width { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-                    gradient: Gradient {
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0; color: row.finished ? theme.green : theme.accentColor }
-                        GradientStop { position: 1; color: Qt.lighter(row.finished ? theme.green : theme.accentColor, 1.25) }
-                    }
+                    color: row.finished ? theme.green : theme.accentColor
                     opacity: row.stopped ? 0.4 : 1
 
-                    Rectangle {
-                        width: 60
-                        height: parent.height
-                        visible: row.moving
-                        gradient: Gradient {
-                            orientation: Gradient.Horizontal
-                            GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 0) }
-                            GradientStop { position: 0.5; color: Qt.rgba(1, 1, 1, 0.55) }
-                            GradientStop { position: 1; color: Qt.rgba(1, 1, 1, 0) }
-                        }
-                        NumberAnimation on x {
-                            running: row.moving && row.visible
-                            loops: Animation.Infinite
-                            from: -60; to: Math.max(fill.width, 60)
-                            duration: 1400
-                        }
-                    }
                 }
             }
 
@@ -136,7 +115,7 @@ Rectangle {
                     text: (row.outgoing ? qsTr("To %1") : qsTr("From %1")).arg(row.peerName) + " · " + row.stateText
                     elide: Text.ElideRight
                     font.pixelSize: 12
-                    color: row.phase === "failed" ? theme.red : theme.alpha(theme.foreground, 0.65)
+                    color: row.phase === "failed" ? theme.red : theme.subtle
                 }
                 Text {
                     visible: row.speedText.length > 0
@@ -151,7 +130,7 @@ Rectangle {
                     visible: row.etaText.length > 0
                     text: row.etaText
                     font.pixelSize: 12
-                    color: theme.alpha(theme.foreground, 0.6)
+                    color: theme.subtle
                 }
             }
         }
@@ -160,32 +139,32 @@ Rectangle {
             spacing: 6
             Layout.alignment: Qt.AlignVCenter
 
-            GlassButton {
+            FlatButton {
                 visible: !row.outgoing && row.phase === "incoming"
                 accent: true; glyph: "\u{f01da}"; text: qsTr("Accept")
                 onClicked: backend.accept(row.transferId)
             }
-            GlassButton {
+            FlatButton {
                 visible: !row.outgoing && row.phase === "incoming"
                 text: qsTr("Decline")
                 onClicked: backend.decline(row.transferId)
             }
-            GlassButton {
+            FlatButton {
                 visible: !row.outgoing && row.phase === "active"
                 glyph: "\u{f03e4}"
                 onClicked: backend.pause(row.transferId)
             }
-            GlassButton {
+            FlatButton {
                 visible: !row.outgoing && (row.phase === "paused" || row.phase === "failed")
                 glyph: "\u{f040a}"
                 onClicked: backend.resume(row.transferId)
             }
-            GlassButton {
+            FlatButton {
                 visible: row.finished || (row.outgoing && !row.stopped)
                 glyph: "\u{f0770}"
                 onClicked: backend.openFolder(row.transferId)
             }
-            GlassButton {
+            FlatButton {
                 visible: (row.outgoing && (row.phase === "waiting" || row.phase === "active"))
                          || (!row.outgoing && (row.phase === "active" || row.phase === "paused" || row.phase === "failed"))
                 danger: true; glyph: "\u{f0156}"

@@ -1,11 +1,11 @@
-QT += core gui qml quick quickcontrols2 network dbus concurrent
+QT += core gui qml quick quickcontrols2 network dbus concurrent multimedia
 
 CONFIG += c++17 release
 TARGET = sandesh
 TEMPLATE = app
 
 APP_ID = io.github.priyanshu643.Sandesh
-VERSION = 0.1.0
+VERSION = 0.2.0
 DEFINES += SANDESH_APP_ID=\\\"$$APP_ID\\\" SANDESH_VERSION=\\\"$$VERSION\\\"
 
 # Keys and certificates are made with OpenSSL's library, which Qt's TLS
@@ -14,6 +14,7 @@ LIBS += -lcrypto
 
 HEADERS += \
     src/backend.h \
+    src/call.h \
     src/discovery.h \
     src/filepicker.h \
     src/format.h \
@@ -27,11 +28,13 @@ HEADERS += \
     src/store.h \
     src/theme.h \
     src/transfer.h \
-    src/translator.h
+    src/translator.h \
+    src/updater.h
 
 SOURCES += \
     src/main.cpp \
     src/backend.cpp \
+    src/call.cpp \
     src/discovery.cpp \
     src/format.cpp \
     src/identity.cpp \
@@ -43,7 +46,8 @@ SOURCES += \
     src/store.cpp \
     src/theme.cpp \
     src/transfer.cpp \
-    src/translator.cpp
+    src/translator.cpp \
+    src/updater.cpp
 
 RESOURCES += src/resources.qrc
 

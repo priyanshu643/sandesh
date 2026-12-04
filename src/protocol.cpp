@@ -41,6 +41,13 @@ bool isPeerId(const QString &id) {
     return pattern.match(id).hasMatch();
 }
 
+bool isGroupId(const QString &id) {
+    static const QRegularExpression pattern("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
+    return pattern.match(id).hasMatch();
+}
+
+bool isChatId(const QString &id) { return isPeerId(id) || isGroupId(id); }
+
 QString cleanName(const QString &name) {
     QString cleaned;
     for (const QChar c : name)

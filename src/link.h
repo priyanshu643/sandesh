@@ -64,10 +64,13 @@ signals:
                   const QJsonObject &object);
     void serveProgress(const QString &offer, qint64 done, double speed);
     void serveFinished(const QString &offer, bool ok, const QString &error);
+    void mediaFrame(const QString &peer, const QString &call, int type, const QByteArray &data);
+    void mediaClosed(const QString &peer, const QString &call);
     void closed();
 
 private:
     void readLines();
+    void readMedia();
     void handle(const QJsonObject &object);
     void beginServe(const QJsonObject &object);
     void pump();
@@ -86,6 +89,7 @@ private:
     bool m_finished = false;
 
     bool m_serving = false;
+    QString m_call;   // set once this connection carries a call's audio and video
     QString m_offer;
     OfferRegistry::Offer m_data;
     int m_index = 0;
@@ -128,6 +132,8 @@ signals:
     void delivered(const QString &peer, const QString &id);
     void serveProgress(const QString &offer, qint64 done, double speed);
     void serveFinished(const QString &offer, bool ok, const QString &error);
+    void mediaFrame(const QString &peer, const QString &call, int type, const QByteArray &data);
+    void mediaClosed(const QString &peer, const QString &call);
 
 private:
     struct Outbound {

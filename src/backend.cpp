@@ -1,5 +1,6 @@
 #include "backend.h"
 
+#include "call.h"
 #include "discovery.h"
 #include "filepicker.h"
 #include "format.h"
@@ -56,24 +57,64 @@ Backend::Backend(const Options &options, FilePicker *picker, QObject *parent)
         connect(m_picker, &FilePicker::picked, this, &Backend::sendPaths);
         connect(m_picker, &FilePicker::failed, this, [this](const QString &message) { addProblem(message); });
     }
-    m_messages.offerInfo = [this](const QString &offer) -> QVariantMap {
-        const Transfer *t = m_transferById.value(offer);
-        if (!t)
+    m_messages.offerInfo = [this](const Message &message) -> QVariantMap {
+        // A file sent to a group is one offer per member; it reads as moving
+        // while any of them is, and done once anyone has it.
+        const QStringList ids = message.offers.isEmpty() ? QStringList{message.offer} : message.offers;
+        const Transfer *first = nullptr;
+        QSet<QString> states;
+        for (const QString &id : ids)
+            if (const Transfer *t = m_transferById.value(id)) {
+                if (!first)
+                    first = t;
+                states.insert(t->state);
+            }
+        if (!first)
             return {};
-        return {{"name", t->name}, {"size", Format::bytes(t->total)}, {"state", t->state},
-                {"count", int(t->entries.size())}};
+        QString state = first->state;
+        for (const char *s : {"incoming", "active", "waiting", "paused", "done"})
+            if (states.contains(s)) {
+                state = s;
+                break;
+            }
+        return {{"name", first->name}, {"size", Format::bytes(first->total)}, {"state", state},
+                {"count", int(first->entries.size())}};
     };
+    m_messages.nameOf = [this](const QString &id) { return memberName(m_current, id); };
     m_resend.setInterval(3000);
     connect(&m_resend, &QTimer::timeout, this, [this] {
         for (const QString &peer : m_pending.keys())
             flushPending(peer);
     });
+    Call::Hooks hooks;
+    hooks.send = [this](const QString &peer, const QJsonObject &envelope) {
+        return m_link && m_peers.isOnline(peer) && m_link->send(peer, envelope);
+    };
+    hooks.address = [this](const QString &peer, QHostAddress *address, quint16 *port) {
+        if (!m_link || !m_link->hasAddress(peer))
+            return false;
+        *address = m_link->address(peer);
+        *port = m_link->peerPort(peer);
+        return true;
+    };
+    hooks.name = [this](const QString &peer) { return m_peers.label(peer); };
+    hooks.myName = [this] { return m_identity.name(); };
+    hooks.myPort = [this] { return m_link ? m_link->port() : quint16(0); };
+    hooks.ringing = [this](const QString &peer, const QString &name, bool video) {
+        if (m_notifier)
+            m_notifier->show("call", video ? tr("%1 is video calling").arg(name) : tr("%1 is calling").arg(name),
+                             tr("Open Sandesh to answer"), QString::fromUtf8("\xf3\xb0\x8f\xb2"), peer);
+        emit raiseRequested();
+    };
+    m_call = new Call({}, hooks, this);
     m_savePeers.setSingleShot(true);
     m_savePeers.setInterval(400);
     connect(&m_savePeers, &QTimer::timeout, this, [this] { m_store.savePeers(m_peers.toJson()); });
 }
 
 Backend::~Backend() {
+    if (m_call)
+        m_call->hangUp();
     if (m_discovery)
         m_discovery->stop();
     // Downloads stop where they are; their .part files resume next time.
@@ -138,6 +179,9 @@ bool Backend::start() {
     }
 
     m_link = new Link(m_identity.tls(), m_identity.id(), &m_registry, this);
+    m_call->setTls(m_identity.tls());
+    connect(m_link, &Link::mediaFrame, m_call, &Call::frame);
+    connect(m_link, &Link::mediaClosed, m_call, &Call::mediaClosed);
     m_link->setName(m_identity.name());
     connect(m_link, &Link::received, this, &Backend::received);
     connect(m_link, &Link::delivered, this, &Backend::delivered);
@@ -210,32 +254,39 @@ QList<Message> &Backend::chat(const QString &peer) {
     auto it = m_chats.find(peer);
     if (it == m_chats.end()) {
         it = m_chats.insert(peer, m_store.loadChat(peer));
-        QStringList pending;
-        for (const Message &message : *it)
-            if (message.out && message.status == "pending")
-                pending.append(message.id);
-        if (pending.isEmpty())
-            m_pending.remove(peer);
-        else
-            m_pending.insert(peer, pending);
-        m_peers.setPending(peer, !pending.isEmpty());
+        bool pending = false;
+        for (const Message &message : std::as_const(*it))
+            if (message.out && message.status == "pending") {
+                queue(peer, message);
+                pending = true;
+            }
+        m_peers.setPending(peer, pending);
     }
     return *it;
 }
 
 void Backend::record(const QString &peer, const Message &message, bool unread) {
+    // Load the chat before writing, or a first message would be read back
+    // from disk and then added a second time.
+    QList<Message> &messages = chat(peer);
     m_store.appendMessage(peer, message);
-    chat(peer).append(message);
+    messages.append(message);
     if (peer == m_current)
         m_messages.add(message);
+    const QString who = message.out ? tr("You") : memberName(peer, message.from);
     QString preview = message.text;
-    if (message.kind == "file")
-        preview = message.out ? tr("You sent %1").arg(message.text) : tr("Sent you %1").arg(message.text);
+    if (message.kind == "note")
+        preview = tr("%1 %2").arg(who, message.text);
+    else if (message.kind == "file")
+        preview = message.out ? tr("You sent %1").arg(message.text)
+                : message.from.isEmpty() ? tr("Sent you %1").arg(message.text) : tr("%1 sent %2").arg(who, message.text);
     else if (message.out)
         preview = tr("You: %1").arg(message.text);
+    else if (!message.from.isEmpty())
+        preview = tr("%1: %2").arg(who, message.text);
     m_peers.touch(peer, preview, message.ts, unread);
     if (message.out && message.status == "pending") {
-        m_pending[peer].append(message.id);
+        queue(peer, message);
         m_peers.setPending(peer, true);
     }
     savePeersSoon();
@@ -269,6 +320,10 @@ void Backend::selectRelative(int delta) {
 }
 
 void Backend::open(const QString &peer) {
+    if (peer.startsWith("https://github.com/")) {
+        QDesktopServices::openUrl(QUrl(peer));
+        return;
+    }
     if (m_peers.find(peer))
         selectPeer(peer);
     emit raiseRequested();
@@ -288,62 +343,311 @@ void Backend::sendText(const QString &raw) {
     message.text = text;
     message.ts = now();
     message.status = "pending";
-    record(m_current, message, false);
-    flushPending(m_current);
-}
-
-QJsonObject Backend::envelopeFor(const QString &, const Message &message) const {
-    if (message.kind == "file") {
-        const Transfer *t = m_transferById.value(message.offer);
-        if (!t || t->state == "cancelled")
-            return {};
-        return {{"t", "offer"}, {"id", message.id}, {"offer", t->id}, {"total", double(t->total)},
-                {"files", Protocol::entriesToJson(t->entries)}};
+    if (currentIsGroup()) {
+        message.waiting = groupRecipients(m_current);
+        if (message.waiting.isEmpty())
+            message.status = "sent";
     }
-    return {{"t", "msg"}, {"id", message.id}, {"text", message.text}, {"ts", double(message.ts)}};
+    record(m_current, message, false);
+    flushChat(m_current);
 }
 
-// Sends everything still unacknowledged to a peer that's around. Called when
+QJsonObject Backend::envelopeFor(const QString &recipient, const QString &chat, const Message &message) const {
+    const bool group = Protocol::isGroupId(chat);
+    QJsonObject envelope;
+    if (message.kind == "file") {
+        QString offer = message.offer;
+        if (group)
+            for (const QString &id : message.offers)
+                if (const Transfer *t = m_transferById.value(id); t && t->peer == recipient)
+                    offer = id;
+        const Transfer *t = m_transferById.value(offer);
+        if (!t || t->peer != recipient || t->state == "cancelled")
+            return {};
+        envelope = {{"t", "offer"}, {"id", message.id}, {"offer", t->id}, {"total", double(t->total)},
+                    {"files", Protocol::entriesToJson(t->entries)}};
+    } else if (group) {
+        envelope = {{"t", message.kind == "note" ? "gnote" : "gmsg"}, {"id", message.id}, {"text", message.text},
+                    {"ts", double(message.ts)}};
+    } else {
+        return {{"t", "msg"}, {"id", message.id}, {"text", message.text}, {"ts", double(message.ts)}};
+    }
+    if (group)
+        addGroupMeta(&envelope, chat);
+    return envelope;
+}
+
+// Every group envelope carries the group itself, so a member who missed
+// an earlier one still learns its name and who's in it.
+void Backend::addGroupMeta(QJsonObject *envelope, const QString &group) const {
+    const Peer *g = m_peers.find(group);
+    if (!g)
+        return;
+    QJsonArray members;
+    for (const Member &m : g->members)
+        members.append(QJsonObject{{"id", m.id}, {"name", m.name}});
+    envelope->insert("group", group);
+    envelope->insert("gname", g->name);
+    envelope->insert("members", members);
+    envelope->insert("rev", double(g->rev));
+}
+
+void Backend::queue(const QString &chat, const Message &message) {
+    const QStringList to = Protocol::isGroupId(chat) ? message.waiting : QStringList{chat};
+    for (const QString &recipient : to) {
+        auto &list = m_pending[recipient];
+        const QPair<QString, QString> entry{chat, message.id};
+        if (!list.contains(entry))
+            list.append(entry);
+    }
+}
+
+void Backend::flushChat(const QString &chat) {
+    if (!Protocol::isGroupId(chat)) {
+        flushPending(chat);
+        return;
+    }
+    for (const QString &recipient : groupRecipients(chat))
+        flushPending(recipient);
+}
+
+// Sends everything still unacknowledged to someone who's around. Called when
 // they appear, after each new message, and every few seconds; the receiver
 // ignores ids it has already seen, so sending twice is harmless.
-void Backend::flushPending(const QString &peer) {
-    if (!m_link || !m_peers.isOnline(peer))
+void Backend::flushPending(const QString &recipient) {
+    if (!m_link || !m_peers.isOnline(recipient))
         return;
-    const QStringList ids = m_pending.value(peer);
-    if (ids.isEmpty())
-        return;
-    const QList<Message> &messages = chat(peer);
-    for (const QString &id : ids) {
-        if (m_link->isQueued(peer, id))
+    const auto entries = m_pending.value(recipient);
+    for (const auto &entry : entries) {
+        if (m_link->isQueued(recipient, entry.second))
             continue;
+        const QList<Message> &messages = chat(entry.first);
         for (auto it = messages.crbegin(); it != messages.crend(); ++it)
-            if (it->id == id) {
-                const QJsonObject envelope = envelopeFor(peer, *it);
+            if (it->id == entry.second) {
+                const QJsonObject envelope = envelopeFor(recipient, entry.first, *it);
                 if (!envelope.isEmpty())
-                    m_link->send(peer, envelope);
+                    m_link->send(recipient, envelope);
                 break;
             }
     }
 }
 
-void Backend::delivered(const QString &peer, const QString &id) {
-    auto it = m_pending.find(peer);
-    if (it == m_pending.end() || !it->removeOne(id))
+void Backend::delivered(const QString &recipient, const QString &id) {
+    auto it = m_pending.find(recipient);
+    if (it == m_pending.end())
         return;
-    if (it->isEmpty()) {
-        m_pending.erase(it);
-        m_peers.setPending(peer, false);
-        savePeersSoon();
-    }
-    QList<Message> &messages = chat(peer);
-    for (auto m = messages.rbegin(); m != messages.rend(); ++m)
-        if (m->id == id) {
-            m->status = "sent";
+    QString chatId;
+    for (int i = 0; i < it->size(); ++i)
+        if (it->at(i).second == id) {
+            chatId = it->at(i).first;
+            it->removeAt(i);
             break;
         }
-    m_store.appendStatus(peer, id, "sent");
-    if (peer == m_current)
-        m_messages.setStatus(id, "sent");
+    if (chatId.isEmpty())
+        return;
+    if (it->isEmpty())
+        m_pending.erase(it);
+
+    QList<Message> &messages = chat(chatId);
+    for (auto m = messages.rbegin(); m != messages.rend(); ++m) {
+        if (m->id != id)
+            continue;
+        if (Protocol::isGroupId(chatId)) {
+            m->waiting.removeAll(recipient);
+            m_store.appendDelivery(chatId, id, recipient);
+            if (m->waiting.isEmpty()) {
+                m->status = "sent";
+                m_store.appendStatus(chatId, id, "sent");
+            }
+        } else {
+            m->status = "sent";
+            m_store.appendStatus(chatId, id, "sent");
+        }
+        if (chatId == m_current)
+            m_messages.update(*m);
+        break;
+    }
+    bool still = false;
+    for (const auto &list : std::as_const(m_pending))
+        for (const auto &entry : list)
+            still = still || entry.first == chatId;
+    if (!still) {
+        m_peers.setPending(chatId, false);
+        savePeersSoon();
+    }
+}
+
+// --- Groups -----------------------------------------------------------------
+
+QStringList Backend::groupRecipients(const QString &group) const {
+    QStringList ids;
+    if (const Peer *g = m_peers.find(group))
+        for (const Member &m : g->members)
+            if (m.id != m_identity.id())
+                ids.append(m.id);
+    return ids;
+}
+
+QString Backend::memberName(const QString &chat, const QString &id) const {
+    if (id.isEmpty())
+        return {};
+    if (const Peer *p = m_peers.find(id); p && !p->group)
+        return m_peers.label(id);
+    if (const Peer *g = m_peers.find(chat))
+        for (const Member &m : g->members)
+            if (m.id == id)
+                return m.name;
+    return tr("Someone");
+}
+
+QString Backend::currentMembers() const {
+    const Peer *g = m_peers.find(m_current);
+    if (!g || !g->group)
+        return {};
+    QStringList names;
+    for (const Member &m : g->members)
+        names.append(m.id == m_identity.id() ? tr("You") : m.name);
+    return names.join(", ");
+}
+
+QVariantList Backend::people() const {
+    QVariantList list;
+    for (int row = 0; row < m_peers.rowCount(); ++row) {
+        const QString id = m_peers.idAt(row);
+        const Peer *p = m_peers.find(id);
+        if (p && !p->group)
+            list.append(QVariantMap{{"id", id}, {"name", m_peers.label(id)}, {"online", p->online}});
+    }
+    return list;
+}
+
+void Backend::refreshGroupsOnline() {
+    for (const QString &group : m_peers.groupIds()) {
+        bool online = false;
+        for (const QString &id : groupRecipients(group))
+            online = online || m_peers.isOnline(id);
+        m_peers.setOnline(group, online);
+    }
+}
+
+// A system line in a group ("created the group", "added Lavi"), sent to
+// the given members like any message.
+void Backend::note(const QString &group, const QString &text, const QStringList &to) {
+    Message message;
+    message.id = newId();
+    message.out = true;
+    message.kind = "note";
+    message.text = text;
+    message.ts = now();
+    message.waiting = to;
+    message.status = to.isEmpty() ? "sent" : "pending";
+    record(group, message, false);
+    flushChat(group);
+}
+
+QString Backend::createGroup(const QString &rawName, const QStringList &ids) {
+    const QString name = Protocol::cleanName(rawName);
+    if (name.isEmpty() || !ready())
+        return {};
+    QList<Member> members{{m_identity.id(), m_identity.name()}};
+    for (const QString &id : ids)
+        if (Protocol::isPeerId(id) && id != m_identity.id() && m_peers.find(id))
+            members.append({id, m_peers.find(id)->name});
+    if (members.size() < 2) {
+        addProblem(tr("Pick at least one person for the group"));
+        return {};
+    }
+    const QString group = newId();
+    m_peers.upsertGroup(group, name, members, now());
+    refreshGroupsOnline();
+    savePeersSoon();
+    note(group, tr("created the group"), groupRecipients(group));
+    selectPeer(group);
+    return group;
+}
+
+void Backend::addToGroup(const QString &group, const QStringList &ids) {
+    const Peer *g = m_peers.find(group);
+    if (!g || !g->group)
+        return;
+    QList<Member> members = g->members;
+    QStringList added;
+    for (const QString &id : ids) {
+        const Peer *p = m_peers.find(id);
+        if (!p || p->group || std::any_of(members.begin(), members.end(), [&](const Member &m) { return m.id == id; }))
+            continue;
+        members.append({id, p->name});
+        added.append(p->name);
+    }
+    if (added.isEmpty())
+        return;
+    m_peers.upsertGroup(group, g->name, members, now());
+    refreshGroupsOnline();
+    savePeersSoon();
+    note(group, tr("added %1").arg(added.join(", ")), groupRecipients(group));
+    emit currentChanged();
+}
+
+void Backend::leaveGroup(const QString &group) {
+    if (!m_peers.find(group) || !Protocol::isGroupId(group))
+        return;
+    if (m_link)
+        for (const QString &id : groupRecipients(group))
+            if (m_peers.isOnline(id))
+                m_link->send(id, {{"t", "gleave"}, {"group", group}});
+    for (auto it = m_pending.begin(); it != m_pending.end();) {
+        it->removeIf([&](const QPair<QString, QString> &entry) { return entry.first == group; });
+        it = it->isEmpty() ? m_pending.erase(it) : std::next(it);
+    }
+    m_chats.remove(group);
+    m_store.removeChat(group);
+    m_peers.remove(group);
+    savePeersSoon();
+    if (m_current == group) {
+        m_current.clear();
+        m_messages.reset({});
+        emit currentChanged();
+    }
+}
+
+// Takes in the group an envelope describes. Only its members can speak in
+// it, and a newer member list replaces an older one.
+bool Backend::adoptGroup(const QString &from, const QJsonObject &envelope) {
+    const QString group = envelope.value("group").toString();
+    if (!Protocol::isGroupId(group))
+        return false;
+    const QString name = Protocol::cleanName(envelope.value("gname").toString());
+    const qint64 rev = qint64(envelope.value("rev").toDouble());
+    QList<Member> members;
+    bool hasMe = false, hasSender = false;
+    for (const QJsonValue &v : envelope.value("members").toArray()) {
+        const QString id = v.toObject().value("id").toString();
+        if (!Protocol::isPeerId(id) || members.size() >= 256 ||
+            std::any_of(members.begin(), members.end(), [&](const Member &m) { return m.id == id; }))
+            continue;
+        members.append({id, Protocol::cleanName(v.toObject().value("name").toString())});
+        hasMe = hasMe || id == m_identity.id();
+        hasSender = hasSender || id == from;
+    }
+    const Peer *existing = m_peers.find(group);
+    if (existing) {
+        if (!existing->group || std::none_of(existing->members.begin(), existing->members.end(),
+                                             [&](const Member &m) { return m.id == from; }))
+            return false;
+        if (rev > existing->rev && hasMe && hasSender && !name.isEmpty()) {
+            m_peers.upsertGroup(group, name, members, rev);
+            savePeersSoon();
+            if (group == m_current)
+                emit currentChanged();
+        }
+    } else {
+        if (!hasMe || !hasSender || name.isEmpty())
+            return false;
+        m_peers.upsertGroup(group, name, members, rev);
+        savePeersSoon();
+    }
+    refreshGroupsOnline();
+    return true;
 }
 
 // --- People -----------------------------------------------------------------
@@ -368,6 +672,7 @@ void Backend::meet(const QString &peer, const QString &name, const QHostAddress 
         savePeersSoon();
     m_peers.setOnline(peer, true);
     if (!wasOnline) {
+        refreshGroupsOnline();
         flushPending(peer);
         resumeWaiting(peer);
         emit onlineChanged();
@@ -382,10 +687,12 @@ void Backend::seen(const QString &peer, const QString &name, const QHostAddress 
 
 void Backend::gone(const QString &peer) {
     m_peers.setOnline(peer, false);
+    refreshGroupsOnline();
+    m_call->peerGone(peer);
     if (m_link)
         m_link->forget(peer);
     emit onlineChanged();
-    if (peer == m_current)
+    if (peer == m_current || currentIsGroup())
         emit currentChanged();
 }
 
@@ -397,6 +704,66 @@ void Backend::received(const QString &peer, const QString &name, const QHostAddr
         savePeersSoon();
 
     const QString type = envelope.value("t").toString();
+    if (type.startsWith("call")) {
+        m_call->signal(peer, envelope);
+        return;
+    }
+    if (type == "gmsg" || type == "gnote" || (type == "offer" && envelope.contains("group"))) {
+        if (!adoptGroup(peer, envelope))
+            return;
+        const QString group = envelope.value("group").toString();
+        if (type == "offer") {
+            offerReceived(peer, envelope, group);
+            return;
+        }
+        const QString id = envelope.value("id").toString();
+        const QString text = envelope.value("text").toString().left(Protocol::MaxText);
+        if (id.isEmpty() || id.size() > 64 || text.trimmed().isEmpty())
+            return;
+        for (const Message &message : chat(group))
+            if (message.id == id)
+                return;
+        Message message;
+        message.id = id;
+        message.text = type == "gnote" ? text.left(200) : text;
+        message.kind = type == "gnote" ? "note" : "text";
+        message.from = peer;
+        message.ts = now();
+        message.status = "received";
+        const bool looking = m_attentive && m_current == group;
+        record(group, message, !looking && type == "gmsg");
+        if (!looking && type == "gmsg")
+            notify("chat:" + group, group, m_peers.label(group), tr("%1: %2").arg(memberName(group, peer), text), MessageGlyph);
+        emit messageArrived(group);
+        return;
+    }
+    if (type == "gleave") {
+        const QString group = envelope.value("group").toString();
+        const Peer *g = m_peers.find(group);
+        if (!g || !g->group)
+            return;
+        QList<Member> members = g->members;
+        const auto gone = std::remove_if(members.begin(), members.end(), [&](const Member &m) { return m.id == peer; });
+        if (gone == members.end())
+            return;
+        const QString who = memberName(group, peer);
+        members.erase(gone, members.end());
+        m_peers.upsertGroup(group, g->name, members, g->rev);
+        refreshGroupsOnline();
+        savePeersSoon();
+        Message message;
+        message.id = newId();
+        message.kind = "note";
+        message.text = tr("left");
+        message.from = peer;
+        message.ts = now();
+        message.status = "received";
+        record(group, message, false);
+        Q_UNUSED(who)
+        if (group == m_current)
+            emit currentChanged();
+        return;
+    }
     if (type == "msg") {
         const QString id = envelope.value("id").toString();
         const QString text = envelope.value("text").toString().left(Protocol::MaxText);
@@ -451,13 +818,14 @@ void Backend::received(const QString &peer, const QString &name, const QHostAddr
 
 // --- Transfers --------------------------------------------------------------
 
-void Backend::offerReceived(const QString &peer, const QJsonObject &envelope) {
+void Backend::offerReceived(const QString &peer, const QJsonObject &envelope, const QString &group) {
+    const QString chatId = group.isEmpty() ? peer : group;
     static const QRegularExpression uuid("^[0-9a-f-]{36}$");
     const QString messageId = envelope.value("id").toString();
     const QString offer = envelope.value("offer").toString();
     if (!uuid.match(offer).hasMatch() || messageId.isEmpty() || messageId.size() > 64)
         return;
-    for (const Message &message : chat(peer))
+    for (const Message &message : chat(chatId))
         if (message.id == messageId)
             return;
     if (m_transferById.contains(offer))
@@ -475,22 +843,29 @@ void Backend::offerReceived(const QString &peer, const QJsonObject &envelope) {
     t->total = Protocol::totalSize(entries);
     t->ts = now();
     t->entries = entries;
+    if (!group.isEmpty()) {
+        t->group = group;
+        t->groupName = m_peers.label(group);
+    }
     m_transferById.insert(t->id, t);
     m_transfers.add(t);
     m_store.saveTransfer(t->toJson());
 
     Message message;
     message.id = messageId;
+    message.from = group.isEmpty() ? QString() : peer;
     message.text = t->name;
     message.ts = t->ts;
     message.status = "received";
     message.kind = "file";
     message.offer = t->id;
-    const bool looking = m_attentive && m_current == peer;
-    record(peer, message, !looking);
-    notify("file:" + t->id, peer, tr("%1 wants to send you something").arg(t->peerName),
+    const bool looking = m_attentive && m_current == chatId;
+    record(chatId, message, !looking);
+    notify("file:" + t->id, chatId,
+           group.isEmpty() ? tr("%1 wants to send you something").arg(t->peerName)
+                           : tr("%1 shared something in %2").arg(t->peerName, t->groupName),
            tr("%1 (%2)").arg(t->name, Format::bytes(t->total)), FileGlyph);
-    emit messageArrived(peer);
+    emit messageArrived(chatId);
     emit transfersChanged();
 }
 
@@ -541,6 +916,45 @@ void Backend::sendPaths(const QStringList &paths) {
 }
 
 void Backend::createOffer(const QString &peer, const QList<Protocol::Entry> &entries, const QStringList &sources) {
+    if (Protocol::isGroupId(peer)) {
+        // One offer per member, each served on its own when they accept.
+        const QStringList members = groupRecipients(peer);
+        if (members.isEmpty())
+            return addProblem(tr("Nobody else is in this group"));
+        Message message;
+        message.id = newId();
+        message.out = true;
+        message.text = describe(entries);
+        message.ts = now();
+        message.status = "pending";
+        message.kind = "file";
+        message.waiting = members;
+        for (const QString &member : members) {
+            auto *t = new Transfer;
+            t->id = newId();
+            t->peer = member;
+            t->peerName = memberName(peer, member);
+            t->group = peer;
+            t->groupName = m_peers.label(peer);
+            t->name = message.text;
+            t->out = true;
+            t->state = "waiting";
+            t->total = Protocol::totalSize(entries);
+            t->ts = message.ts;
+            t->entries = entries;
+            t->sources = sources;
+            m_registry.add(t->id, {member, entries, sources});
+            m_transferById.insert(t->id, t);
+            m_transfers.add(t);
+            m_store.saveTransfer(t->toJson());
+            message.offers.append(t->id);
+        }
+        message.offer = message.offers.first();
+        record(peer, message, false);
+        flushChat(peer);
+        emit transfersChanged();
+        return;
+    }
     auto *t = new Transfer;
     t->id = newId();
     t->peer = peer;
@@ -864,3 +1278,11 @@ void Backend::notify(const QString &key, const QString &peer, const QString &sum
 }
 
 void Backend::savePeersSoon() { m_savePeers.start(); }
+
+QObject *Backend::call() const { return m_call; }
+
+void Backend::announceUpdate(const QString &version, const QString &url) {
+    if (m_notifier)
+        m_notifier->show("update", tr("Sandesh %1 is out").arg(version), tr("Click to see what's new and download it"),
+                         QString::fromUtf8("\xf3\xb0\x9a\xb0"), url);
+}

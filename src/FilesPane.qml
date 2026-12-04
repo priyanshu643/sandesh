@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 
 // Every file sent and received, newest first, with live speeds.
-GlassPanel {
+Panel {
     id: pane
 
     ListView {
@@ -38,7 +38,7 @@ GlassPanel {
             text: "\u{f0552}"
             font.family: "JetBrainsMono Nerd Font"
             font.pixelSize: 50
-            color: theme.alpha(theme.accentColor, 0.8)
+            color: theme.accentColor
         }
         Text {
             width: parent.width
@@ -54,7 +54,7 @@ GlassPanel {
             wrapMode: Text.Wrap
             text: qsTr("Files and folders you send or receive show up here with their speed. They go straight between computers, as fast as your Wi-Fi allows.")
             font.pixelSize: 12
-            color: theme.alpha(theme.foreground, 0.55)
+            color: theme.subtle
         }
     }
 }

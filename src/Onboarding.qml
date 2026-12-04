@@ -14,13 +14,11 @@ Item {
 
     onVisibleChanged: if (visible) nameField.forceActiveFocus()
 
-    GlassPanel {
+    Panel {
         id: card
         anchors.centerIn: parent
         width: Math.min(440, parent.width - 48)
         height: content.implicitHeight + 64
-        raised: true
-        strength: 1.6
 
         scale: onboarding.visible ? 1 : 0.9
         opacity: onboarding.visible ? 1 : 0
@@ -47,11 +45,6 @@ Item {
                     font.pixelSize: 32
                     color: theme.accentForeground
                 }
-                Rectangle {
-                    x: Math.max(parent.radius, 8); width: parent.width - 2 * x
-                    y: 1; height: 1
-                    color: Qt.rgba(1, 1, 1, 0.5)
-                }
             }
             Text {
                 Layout.alignment: Qt.AlignHCenter
@@ -66,7 +59,7 @@ Item {
                 wrapMode: Text.Wrap
                 text: qsTr("Chat and send files to people on this Wi-Fi. Nothing goes through the internet, and everything stays on your computer.")
                 font.pixelSize: 13
-                color: theme.alpha(theme.foreground, 0.65)
+                color: theme.subtle
             }
 
             TextField {
@@ -79,7 +72,7 @@ Item {
                 Material.roundedScale: theme.radius
                 onAccepted: onboarding.submit()
             }
-            GlassButton {
+            FlatButton {
                 visible: !backend.broken
                 Layout.fillWidth: true
                 implicitHeight: 40

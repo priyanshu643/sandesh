@@ -34,6 +34,9 @@ bool decode(const QByteArray &line, QJsonObject *object);
 
 QString fingerprint(const QSslCertificate &certificate);
 bool isPeerId(const QString &id);
+// A group is named by a random UUID; a chat is with a person or a group.
+bool isGroupId(const QString &id);
+bool isChatId(const QString &id);
 QString cleanName(const QString &name);
 
 bool isSafeRelativePath(const QString &path);

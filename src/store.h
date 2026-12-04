@@ -3,6 +3,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 struct Message {
     QString id;
@@ -12,6 +13,11 @@ struct Message {
     QString status;           // pending, sent, failed, received
     QString kind = "text";    // text or file
     QString offer;            // the transfer a file message refers to
+    // In a group: who sent it (theirs), and for yours, the offers made to
+    // each member and the members it hasn't reached yet.
+    QString from;
+    QStringList offers;
+    QStringList waiting;
 };
 
 // Everything Sandesh keeps, as plain files under its data directory:
@@ -25,6 +31,8 @@ public:
     QList<Message> loadChat(const QString &peer) const;
     bool appendMessage(const QString &peer, const Message &message) const;
     bool appendStatus(const QString &peer, const QString &id, const QString &status) const;
+    bool appendDelivery(const QString &group, const QString &id, const QString &member) const;
+    bool removeChat(const QString &chat) const;
 
     QJsonObject loadPeers() const;
     bool savePeers(const QJsonObject &peers) const;

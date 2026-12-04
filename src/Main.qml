@@ -5,8 +5,8 @@ import QtQuick.Layouts
 
 ApplicationWindow {
     id: win
-    width: 1100
-    height: 720
+    width: 1120
+    height: 740
     minimumWidth: 760
     minimumHeight: 480
     visible: true
@@ -14,8 +14,9 @@ ApplicationWindow {
     color: theme.background
 
     Material.theme: theme.light ? Material.Light : Material.Dark
-    Material.accent: theme.accent
-    Material.primary: theme.accent
+    Material.accent: theme.accentColor
+    Material.primary: theme.accentColor
+    Material.background: theme.surface
     Material.foreground: theme.foreground
     Material.roundedScale: theme.radius
 
@@ -23,6 +24,7 @@ ApplicationWindow {
     property bool helpVisible: false
     // A text field has focus, so single keys belong to it, not to shortcuts.
     readonly property bool typing: activeFocusItem !== null && activeFocusItem.hasOwnProperty("cursorPosition")
+    readonly property bool inCall: backend.call.state !== "idle"
 
     function focusComposer() {
         if (backend.currentPeer.length > 0) {
@@ -54,7 +56,7 @@ ApplicationWindow {
     Shortcut { sequence: "?"; enabled: !win.typing; context: Qt.ApplicationShortcut; onActivated: win.helpVisible = !win.helpVisible }
     Shortcut { sequence: "F1"; context: Qt.ApplicationShortcut; onActivated: win.helpVisible = !win.helpVisible }
     Shortcut { sequence: "Ctrl+Q"; context: Qt.ApplicationShortcut; onActivated: win.requestQuit() }
-    Shortcut { sequence: "Space"; enabled: !win.typing && backend.ready; context: Qt.ApplicationShortcut; onActivated: win.focusComposer() }
+    Shortcut { sequence: "Space"; enabled: !win.typing && backend.ready && !win.inCall; context: Qt.ApplicationShortcut; onActivated: win.focusComposer() }
     Shortcut {
         sequence: "Esc"
         context: Qt.ApplicationShortcut
@@ -68,6 +70,9 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Tab"; enabled: backend.ready; context: Qt.ApplicationShortcut; onActivated: win.view = win.view === "chat" ? "files" : "chat" }
     Shortcut { sequence: "Ctrl+O"; enabled: backend.currentPeer.length > 0; context: Qt.ApplicationShortcut; onActivated: backend.pickFiles() }
     Shortcut { sequence: "Ctrl+Shift+O"; enabled: backend.currentPeer.length > 0; context: Qt.ApplicationShortcut; onActivated: backend.pickFolder() }
+    Shortcut { sequence: "Ctrl+G"; enabled: backend.ready; context: Qt.ApplicationShortcut; onActivated: groupDialog.start(false) }
+    Shortcut { sequence: "Ctrl+Shift+C"; enabled: header.canCall; context: Qt.ApplicationShortcut; onActivated: backend.call.start(backend.currentPeer, false) }
+    Shortcut { sequence: "Ctrl+Shift+V"; enabled: header.canCall; context: Qt.ApplicationShortcut; onActivated: backend.call.start(backend.currentPeer, true) }
     Shortcut { sequence: "Alt+Up"; context: Qt.ApplicationShortcut; onActivated: { backend.selectRelative(-1); win.focusComposer() } }
     Shortcut { sequence: "Alt+Down"; context: Qt.ApplicationShortcut; onActivated: { backend.selectRelative(1); win.focusComposer() } }
     Repeater {
@@ -100,8 +105,8 @@ ApplicationWindow {
 
         RowLayout {
             anchors.fill: parent
-            anchors.margins: 12
-            spacing: 12
+            anchors.margins: 14
+            spacing: 14
             visible: backend.ready
             opacity: backend.ready ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 260 } }
@@ -109,33 +114,36 @@ ApplicationWindow {
             PeerList {
                 Layout.preferredWidth: Math.max(250, Math.min(320, win.width * 0.27))
                 Layout.fillHeight: true
+                onNewGroup: groupDialog.start(false)
             }
 
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                spacing: 12
+                spacing: 10
 
-                GlassPanel {
+                // Who you're talking to, and what you can do with them.
+                Item {
+                    id: header
+                    readonly property bool canCall: backend.currentPeer.length > 0 && !backend.currentIsGroup
+                                                    && backend.currentOnline && !win.inCall
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 60
+                    Layout.preferredHeight: 46
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 14
-                        anchors.rightMargin: 12
                         spacing: 12
 
                         Avatar {
-                            visible: backend.currentPeer.length > 0
-                            readonly property int row: backend.currentIndex
+                            visible: backend.currentPeer.length > 0 && win.view === "chat"
                             initials: {
                                 const words = backend.currentName.split(" ").filter(w => w.length > 0)
                                 return words.slice(0, 2).map(w => w[0].toUpperCase()).join("") || "?"
                             }
                             colorIndex: parseInt(backend.currentPeer.substring(0, 2), 16) % 6 || 0
-                            online: backend.currentOnline
-                            size: 36
+                            online: backend.currentOnline && !backend.currentIsGroup
+                            group: backend.currentIsGroup
+                            size: 40
                         }
                         ColumnLayout {
                             Layout.fillWidth: true
@@ -145,21 +153,58 @@ ApplicationWindow {
                                 text: win.view === "files" ? qsTr("Files")
                                       : backend.currentName.length > 0 ? backend.currentName : qsTr("Chats")
                                 elide: Text.ElideRight
-                                font.pixelSize: 15
-                                font.weight: Font.DemiBold
+                                font.pixelSize: 16
+                                font.weight: Font.Bold
                                 color: theme.foreground
                             }
                             Text {
                                 Layout.fillWidth: true
                                 elide: Text.ElideRight
                                 font.pixelSize: 12
-                                color: backend.currentOnline && win.view === "chat" ? theme.green : theme.alpha(theme.foreground, 0.55)
+                                color: backend.currentOnline && win.view === "chat" && !backend.currentIsGroup ? theme.green : theme.subtle
                                 text: win.view === "files"
                                       ? (backend.activeTransfers > 0 ? qsTr("%n moving now", "", backend.activeTransfers)
-                                                                     : qsTr("Straight between computers, at Wi-Fi speed"))
+                                                                     : qsTr("Straight between computers, at network speed"))
                                       : backend.currentPeer.length === 0 ? qsTr("On this network")
+                                      : backend.currentIsGroup ? backend.currentMembers
                                       : backend.currentOnline ? qsTr("Here now") : qsTr("Not around right now")
                             }
+                        }
+
+                        FlatButton {
+                            visible: win.view === "chat" && backend.currentPeer.length > 0 && !backend.currentIsGroup
+                            enabled: header.canCall
+                            glyph: "\u{f03f2}"
+                            glyphSize: 17
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("Voice call (Ctrl+Shift+C)")
+                            onClicked: backend.call.start(backend.currentPeer, false)
+                        }
+                        FlatButton {
+                            visible: win.view === "chat" && backend.currentPeer.length > 0 && !backend.currentIsGroup
+                            enabled: header.canCall
+                            glyph: "\u{f0567}"
+                            glyphSize: 17
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("Video call (Ctrl+Shift+V)")
+                            onClicked: backend.call.start(backend.currentPeer, true)
+                        }
+                        FlatButton {
+                            visible: win.view === "chat" && backend.currentIsGroup
+                            glyph: "\u{f0014}"
+                            glyphSize: 17
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("Add people")
+                            onClicked: groupDialog.start(true)
+                        }
+                        FlatButton {
+                            visible: win.view === "chat" && backend.currentIsGroup
+                            danger: true
+                            glyph: "\u{f0343}"
+                            glyphSize: 16
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("Leave the group")
+                            onClicked: leaveDialog.open()
                         }
 
                         Segmented {
@@ -169,7 +214,7 @@ ApplicationWindow {
                             onPicked: (index) => win.view = index === 0 ? "chat" : "files"
                         }
 
-                        GlassButton {
+                        FlatButton {
                             glyph: "\u{f02d7}"
                             ToolTip.visible: hovered
                             ToolTip.text: qsTr("Keyboard shortcuts (?)")
@@ -178,16 +223,52 @@ ApplicationWindow {
                     }
                 }
 
-                GlassPanel {
+                // A newer Sandesh is out.
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 44
+                    visible: updater.available.length > 0 && !dismissedUpdate
+                    property bool dismissedUpdate: false
+                    radius: theme.radius
+                    color: theme.alpha(theme.accentColor, 0.14)
+                    border.width: 1
+                    border.color: theme.alpha(theme.accentColor, 0.5)
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 14
+                        anchors.rightMargin: 6
+                        spacing: 10
+                        Text {
+                            text: "\u{f06b0}"
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.pixelSize: 16
+                            color: theme.accentColor
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: qsTr("Sandesh %1 is out.").arg(updater.available)
+                            font.pixelSize: 13
+                            color: theme.foreground
+                            elide: Text.ElideRight
+                        }
+                        FlatButton { accent: true; text: qsTr("See what's new"); onClicked: updater.openRelease() }
+                        FlatButton { glyph: "\u{f0156}"; onClicked: parent.parent.dismissedUpdate = true }
+                    }
+                }
+
+                Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: problemText.implicitHeight + 22
-                    visible: backend.problem.length > 0 && !backend.broken
-                    tint: theme.alpha(theme.red, 0.16)
+                    visible: (backend.problem.length > 0 && !backend.broken) || backend.call.message.length > 0 && !win.inCall && callNote.shown
+                    radius: theme.radius
+                    color: theme.alpha(theme.red, 0.12)
+                    border.width: 1
+                    border.color: theme.alpha(theme.red, 0.4)
 
                     RowLayout {
                         anchors.fill: parent
                         anchors.leftMargin: 14
-                        anchors.rightMargin: 8
+                        anchors.rightMargin: 6
                         spacing: 10
                         Text {
                             text: "\u{f0026}"
@@ -198,15 +279,14 @@ ApplicationWindow {
                         Text {
                             id: problemText
                             Layout.fillWidth: true
-                            text: backend.problem
+                            text: backend.problem.length > 0 ? backend.problem : backend.call.message
                             wrapMode: Text.Wrap
                             font.pixelSize: 12
                             color: theme.foreground
                         }
-                        GlassButton {
+                        FlatButton {
                             glyph: "\u{f0156}"
-                            implicitHeight: 28
-                            onClicked: backend.dismissProblem()
+                            onClicked: { backend.dismissProblem(); callNote.shown = false }
                         }
                     }
                 }
@@ -222,11 +302,48 @@ ApplicationWindow {
             }
         }
 
+        CallOverlay {
+            anchors.fill: parent
+        }
+
         HelpOverlay {
             anchors.fill: parent
             visible: win.helpVisible
             onDismissed: win.helpVisible = false
         }
+    }
+
+    // A call that just ended or failed ("No answer") shows for a few seconds.
+    QtObject {
+        id: callNote
+        property bool shown: false
+    }
+    Connections {
+        target: backend.call
+        function onChanged() {
+            if (backend.call.state === "idle" && backend.call.message.length > 0) {
+                callNote.shown = true
+                callNoteTimer.restart()
+            }
+        }
+    }
+    Timer { id: callNoteTimer; interval: 5000; onTriggered: callNote.shown = false }
+
+    GroupDialog { id: groupDialog }
+
+    Dialog {
+        id: leaveDialog
+        anchors.centerIn: parent
+        modal: true
+        title: qsTr("Leave %1?").arg(backend.currentName)
+        standardButtons: Dialog.Cancel | Dialog.Yes
+        width: Math.min(420, win.width - 48)
+        Label {
+            width: leaveDialog.availableWidth
+            wrapMode: Text.Wrap
+            text: qsTr("You'll stop getting its messages, and its chat is removed from this computer.")
+        }
+        onAccepted: backend.leaveGroup(backend.currentPeer)
     }
 
     Dialog {

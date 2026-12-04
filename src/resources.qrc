@@ -6,8 +6,10 @@
         <file alias="ChatBubble.qml">ChatBubble.qml</file>
         <file alias="ChatPane.qml">ChatPane.qml</file>
         <file alias="FilesPane.qml">FilesPane.qml</file>
-        <file alias="GlassButton.qml">GlassButton.qml</file>
-        <file alias="GlassPanel.qml">GlassPanel.qml</file>
+        <file alias="FlatButton.qml">FlatButton.qml</file>
+        <file alias="Panel.qml">Panel.qml</file>
+        <file alias="CallOverlay.qml">CallOverlay.qml</file>
+        <file alias="GroupDialog.qml">GroupDialog.qml</file>
         <file alias="HelpOverlay.qml">HelpOverlay.qml</file>
         <file alias="Onboarding.qml">Onboarding.qml</file>
         <file alias="PeerList.qml">PeerList.qml</file>

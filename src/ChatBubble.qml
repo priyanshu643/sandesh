@@ -1,9 +1,10 @@
 import QtQuick
 import QtQuick.Layouts
 
-// One message. Yours are filled with the theme accent on the right; theirs
-// are glass on the left. A file shows as a card: accept or decline it here,
-// and watch its speed in Files.
+// One message. Yours are solid accent on the right; theirs are a raised
+// panel on the left, with the sender's name in a group. A file shows as a
+// card: accept or decline it here, and watch its speed in Files. Group
+// notes ("Lavi created the group") are a quiet line in the middle.
 Item {
     id: bubble
 
@@ -19,12 +20,27 @@ Item {
     required property var offerState
     required property var offerCount
     required property bool grouped
+    required property string fromName
+    required property string delivery
 
     readonly property bool isFile: kind === "file"
+    readonly property bool isNote: kind === "note"
+    readonly property bool showSender: !outgoing && fromName.length > 0 && !grouped && !isNote
     readonly property real maxWidth: Math.min(560, width * 0.74)
     readonly property color ink: outgoing ? theme.accentForeground : theme.foreground
 
-    height: body.height + (grouped ? 3 : 12)
+    height: isNote ? note.implicitHeight + 16 : body.height + (grouped ? 3 : 12)
+
+    Text {
+        id: note
+        visible: bubble.isNote
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 4
+        text: (bubble.outgoing ? qsTr("You") : bubble.fromName) + " " + bubble.text + " · " + bubble.time
+        font.pixelSize: 11
+        color: theme.subtle
+    }
 
     // The unwrapped width of the text, so short messages get short bubbles.
     Text {
@@ -37,33 +53,33 @@ Item {
 
     Rectangle {
         id: body
+        visible: !bubble.isNote
         anchors.bottom: parent.bottom
         x: bubble.outgoing ? bubble.width - width : 0
         width: bubble.isFile ? Math.min(bubble.maxWidth, 330)
-                             : Math.min(bubble.maxWidth, Math.max(measure.implicitWidth, meta.implicitWidth) + 26)
+                             : Math.min(bubble.maxWidth, Math.max(measure.implicitWidth, meta.implicitWidth,
+                                                                  bubble.showSender ? sender.implicitWidth : 0) + 26)
         height: column.implicitHeight + 16
-        radius: theme.radius
-        color: bubble.outgoing ? theme.alpha(theme.accentColor, 0.88)
-                               : Qt.rgba(1, 1, 1, theme.light ? 0.55 : 0.085)
-        border.width: 1
-        border.color: bubble.outgoing ? Qt.lighter(theme.accentColor, 1.25)
-                                      : Qt.rgba(1, 1, 1, theme.light ? 0.8 : 0.09)
-
-        Rectangle {
-            x: Math.max(body.radius, 8); width: parent.width - 2 * x
-            y: 1; height: 1
-            color: Qt.rgba(1, 1, 1, bubble.outgoing ? 0.4 : 0.16)
-        }
+        radius: Math.min(theme.radius, 14)
+        color: bubble.outgoing ? theme.accentColor : theme.surfaceHigh
 
         ColumnLayout {
             id: column
             x: 13
             y: 8
             width: body.width - 26
-            spacing: 6
+            spacing: 5
+
+            Text {
+                id: sender
+                visible: bubble.showSender
+                text: bubble.fromName
+                font.pixelSize: 12
+                font.weight: Font.Bold
+                color: theme.accentColor
+            }
 
             TextEdit {
-                id: textItem
                 visible: !bubble.isFile
                 Layout.fillWidth: true
                 text: bubble.text
@@ -85,7 +101,7 @@ Item {
                 Rectangle {
                     width: 42; height: 42
                     radius: Math.min(theme.radius, 10)
-                    color: bubble.outgoing ? theme.alpha(theme.accentForeground, 0.14) : theme.alpha(theme.accentColor, 0.18)
+                    color: bubble.outgoing ? theme.alpha(theme.accentForeground, 0.12) : theme.alpha(theme.accentColor, 0.16)
                     Text {
                         anchors.centerIn: parent
                         text: bubble.offerCount > 1 ? "\u{f024b}" : "\u{f0214}"
@@ -138,20 +154,20 @@ Item {
                 visible: bubble.isFile && !bubble.outgoing && bubble.offerState === "incoming"
                 Layout.fillWidth: true
                 spacing: 8
-                GlassButton {
+                FlatButton {
                     Layout.fillWidth: true
                     accent: true
                     glyph: "\u{f01da}"
                     text: qsTr("Accept")
                     onClicked: backend.accept(bubble.offerId)
                 }
-                GlassButton {
+                FlatButton {
                     Layout.fillWidth: true
                     text: qsTr("Decline")
                     onClicked: backend.decline(bubble.offerId)
                 }
             }
-            GlassButton {
+            FlatButton {
                 visible: bubble.isFile && !bubble.outgoing && bubble.offerState === "done"
                 Layout.fillWidth: true
                 glyph: "\u{f0770}"
@@ -164,7 +180,7 @@ Item {
                 Layout.alignment: Qt.AlignRight
                 spacing: 5
                 Text {
-                    text: bubble.time
+                    text: bubble.delivery.length > 0 ? bubble.delivery + " · " + bubble.time : bubble.time
                     font.pixelSize: 10
                     color: theme.alpha(bubble.ink, 0.6)
                 }

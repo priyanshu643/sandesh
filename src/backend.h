@@ -12,6 +12,7 @@
 #include "protocol.h"
 #include "store.h"
 
+class Call;
 class Discovery;
 class FilePicker;
 class Notifier;
@@ -30,12 +31,15 @@ class Backend : public QObject {
     Q_PROPERTY(QString currentPeer READ currentPeer NOTIFY currentChanged)
     Q_PROPERTY(QString currentName READ currentName NOTIFY currentChanged)
     Q_PROPERTY(bool currentOnline READ currentOnline NOTIFY currentChanged)
+    Q_PROPERTY(bool currentIsGroup READ currentIsGroup NOTIFY currentChanged)
+    Q_PROPERTY(QString currentMembers READ currentMembers NOTIFY currentChanged)
     Q_PROPERTY(int currentIndex READ currentIndex NOTIFY currentChanged)
     Q_PROPERTY(int onlineCount READ onlineCount NOTIFY onlineChanged)
     Q_PROPERTY(int activeTransfers READ activeTransfers NOTIFY transfersChanged)
     Q_PROPERTY(int incomingOffers READ incomingOffers NOTIFY transfersChanged)
     Q_PROPERTY(QString preparing READ preparing NOTIFY preparingChanged)
     Q_PROPERTY(bool attentive READ attentive WRITE setAttentive NOTIFY attentiveChanged)
+    Q_PROPERTY(QObject *call READ call CONSTANT)
 
 public:
     struct Options {
@@ -62,11 +66,17 @@ public:
     QString currentPeer() const { return m_current; }
     QString currentName() const { return m_peers.label(m_current); }
     bool currentOnline() const { return m_peers.isOnline(m_current); }
+    bool currentIsGroup() const { return Protocol::isGroupId(m_current); }
+    QString currentMembers() const;
     int currentIndex() const { return m_peers.indexOf(m_current); }
     int onlineCount() const { return m_peers.onlineCount(); }
     int activeTransfers() const;
     int incomingOffers() const;
     QString preparing() const { return m_preparing; }
+    QObject *call() const;
+    Call *callObject() const { return m_call; }
+    // A newer Sandesh is out: say so once, through Omarchy's notifications.
+    void announceUpdate(const QString &version, const QString &url);
     bool attentive() const { return m_attentive; }
     void setAttentive(bool attentive);
 
@@ -94,6 +104,13 @@ public:
     Q_INVOKABLE void openFolder(const QString &id);
     Q_INVOKABLE void dismissProblem();
 
+    // Groups: everyone in one gets every message and file, straight from the
+    // sender. Creating one tells the others right away.
+    Q_INVOKABLE QString createGroup(const QString &name, const QStringList &members);
+    Q_INVOKABLE void addToGroup(const QString &group, const QStringList &members);
+    Q_INVOKABLE void leaveGroup(const QString &group);
+    Q_INVOKABLE QVariantList people() const;
+
 public slots:
     void open(const QString &peer);
 
@@ -113,14 +130,22 @@ private:
     void addProblem(const QString &problem, bool fatal = false);
     QList<Message> &chat(const QString &peer);
     void record(const QString &peer, const Message &message, bool unread);
-    void flushPending(const QString &peer);
-    QJsonObject envelopeFor(const QString &peer, const Message &message) const;
+    void queue(const QString &chat, const Message &message);
+    void flushPending(const QString &recipient);
+    void flushChat(const QString &chat);
+    QJsonObject envelopeFor(const QString &recipient, const QString &chat, const Message &message) const;
+    void addGroupMeta(QJsonObject *envelope, const QString &group) const;
+    bool adoptGroup(const QString &from, const QJsonObject &envelope);
+    void refreshGroupsOnline();
+    void note(const QString &group, const QString &text, const QStringList &to);
+    QString memberName(const QString &group, const QString &id) const;
+    QStringList groupRecipients(const QString &group) const;
     void received(const QString &peer, const QString &name, const QHostAddress &address, quint16 port,
                   const QJsonObject &envelope);
     void delivered(const QString &peer, const QString &id);
     void seen(const QString &peer, const QString &name, const QHostAddress &address, quint16 port);
     void gone(const QString &peer);
-    void offerReceived(const QString &peer, const QJsonObject &envelope);
+    void offerReceived(const QString &peer, const QJsonObject &envelope, const QString &group = {});
     void createOffer(const QString &peer, const QList<Protocol::Entry> &entries, const QStringList &sources);
     void startDownload(Transfer *transfer);
     void downloadProgress(const QString &id, qint64 done, double speed);
@@ -142,13 +167,15 @@ private:
     Link *m_link = nullptr;
     Discovery *m_discovery = nullptr;
     Notifier *m_notifier = nullptr;
+    Call *m_call = nullptr;
     FilePicker *m_picker = nullptr;
 
     PeerModel m_peers;
     MessageModel m_messages;
     TransferModel m_transfers;
     QHash<QString, QList<Message>> m_chats;
-    QHash<QString, QStringList> m_pending;
+    // Who still has to get what: recipient -> (chat, message id).
+    QHash<QString, QList<QPair<QString, QString>>> m_pending;
     QHash<QString, Transfer *> m_transferById;
 
     QString m_current;

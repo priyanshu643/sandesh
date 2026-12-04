@@ -4,6 +4,7 @@
 
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QDateTime>
 #include <QJsonArray>
 
 static QString tr(const char *text) { return QCoreApplication::translate("Sandesh", text); }
@@ -15,7 +16,7 @@ int PeerModel::rowCount(const QModelIndex &parent) const { return parent.isValid
 QHash<int, QByteArray> PeerModel::roleNames() const {
     return {{IdRole, "peerId"}, {NameRole, "name"}, {LabelRole, "label"}, {InitialsRole, "initials"},
             {LastTextRole, "lastText"}, {LastTimeRole, "lastTime"}, {UnreadRole, "unread"},
-            {OnlineRole, "online"}, {ColorRole, "colorIndex"}};
+            {OnlineRole, "online"}, {ColorRole, "colorIndex"}, {GroupRole, "isGroup"}, {MembersRole, "membersText"}};
 }
 
 static QString initialsOf(const QString &name) {
@@ -40,6 +41,13 @@ QVariant PeerModel::data(const QModelIndex &index, int role) const {
     case UnreadRole: return peer.unread;
     case OnlineRole: return peer.online;
     case ColorRole: return int(peer.id.left(2).toInt(nullptr, 16) % 6);
+    case GroupRole: return peer.group;
+    case MembersRole: {
+        QStringList names;
+        for (const Member &member : peer.members)
+            names.append(member.name);
+        return names.join(", ");
+    }
     }
     return {};
 }
@@ -48,10 +56,17 @@ void PeerModel::load(const QJsonObject &object) {
     beginResetModel();
     m_peers.clear();
     for (auto it = object.begin(); it != object.end(); ++it) {
-        if (!Protocol::isPeerId(it.key()))
-            continue;
         const QJsonObject value = it.value().toObject();
         Peer peer;
+        peer.group = value.value("group").toBool();
+        if (peer.group ? !Protocol::isGroupId(it.key()) : !Protocol::isPeerId(it.key()))
+            continue;
+        for (const QJsonValue &v : value.value("members").toArray()) {
+            const QJsonObject m = v.toObject();
+            if (Protocol::isPeerId(m.value("id").toString()))
+                peer.members.append({m.value("id").toString(), Protocol::cleanName(m.value("name").toString())});
+        }
+        peer.rev = qint64(value.value("rev").toDouble());
         peer.id = it.key();
         peer.name = Protocol::cleanName(value.value("name").toString());
         peer.lastText = value.value("lastText").toString();
@@ -68,10 +83,19 @@ void PeerModel::load(const QJsonObject &object) {
 
 QJsonObject PeerModel::toJson() const {
     QJsonObject object;
-    for (const Peer &peer : m_peers)
-        object.insert(peer.id, QJsonObject{{"name", peer.name}, {"lastText", peer.lastText},
-                                           {"lastTs", double(peer.lastTs)}, {"unread", peer.unread},
-                                           {"pending", peer.pending}});
+    for (const Peer &peer : m_peers) {
+        QJsonObject value{{"name", peer.name}, {"lastText", peer.lastText}, {"lastTs", double(peer.lastTs)},
+                          {"unread", peer.unread}, {"pending", peer.pending}};
+        if (peer.group) {
+            QJsonArray members;
+            for (const Member &m : peer.members)
+                members.append(QJsonObject{{"id", m.id}, {"name", m.name}});
+            value.insert("group", true);
+            value.insert("members", members);
+            value.insert("rev", double(peer.rev));
+        }
+        object.insert(peer.id, value);
+    }
     return object;
 }
 
@@ -95,8 +119,10 @@ QString PeerModel::label(const QString &id) const {
     const Peer *peer = find(id);
     if (!peer)
         return {};
+    if (peer->group)
+        return peer->name;
     for (const Peer &other : m_peers)
-        if (other.id != id && other.name.compare(peer->name, Qt::CaseInsensitive) == 0)
+        if (!other.group && other.id != id && other.name.compare(peer->name, Qt::CaseInsensitive) == 0)
             return QStringLiteral("%1 · %2").arg(peer->name, peer->id.left(4));
     return peer->name;
 }
@@ -107,7 +133,49 @@ bool PeerModel::isOnline(const QString &id) const {
 }
 
 int PeerModel::onlineCount() const {
-    return int(std::count_if(m_peers.begin(), m_peers.end(), [](const Peer &p) { return p.online; }));
+    return int(std::count_if(m_peers.begin(), m_peers.end(), [](const Peer &p) { return p.online && !p.group; }));
+}
+
+bool PeerModel::upsertGroup(const QString &id, const QString &name, const QList<Member> &members, qint64 rev) {
+    const int row = indexOf(id);
+    if (row >= 0) {
+        Peer &peer = m_peers[row];
+        peer.name = name;
+        peer.members = members;
+        peer.rev = rev;
+        changed(row);
+        return false;
+    }
+    beginInsertRows({}, 0, 0);
+    Peer peer;
+    peer.id = id;
+    peer.name = name;
+    peer.group = true;
+    peer.members = members;
+    peer.rev = rev;
+    peer.lastTs = QDateTime::currentMSecsSinceEpoch();
+    m_peers.prepend(peer);
+    endInsertRows();
+    emit countChanged();
+    return true;
+}
+
+void PeerModel::remove(const QString &id) {
+    const int row = indexOf(id);
+    if (row < 0)
+        return;
+    beginRemoveRows({}, row, row);
+    m_peers.removeAt(row);
+    endRemoveRows();
+    emit countChanged();
+}
+
+QStringList PeerModel::groupIds() const {
+    QStringList ids;
+    for (const Peer &peer : m_peers)
+        if (peer.group)
+            ids.append(peer.id);
+    return ids;
 }
 
 QStringList PeerModel::idsWithPending() const {
@@ -201,7 +269,7 @@ QHash<int, QByteArray> MessageModel::roleNames() const {
     return {{IdRole, "messageId"}, {OutgoingRole, "outgoing"}, {TextRole, "text"}, {TimeRole, "time"},
             {StatusRole, "status"}, {KindRole, "kind"}, {OfferRole, "offerId"}, {OfferNameRole, "offerName"},
             {OfferSizeRole, "offerSize"}, {OfferStateRole, "offerState"}, {OfferCountRole, "offerCount"},
-            {GroupedRole, "grouped"}};
+            {GroupedRole, "grouped"}, {FromRole, "fromName"}, {DeliveryRole, "delivery"}};
 }
 
 QVariant MessageModel::data(const QModelIndex &index, int role) const {
@@ -217,14 +285,22 @@ QVariant MessageModel::data(const QModelIndex &index, int role) const {
     case KindRole: return message.kind;
     case OfferRole: return message.offer;
     case GroupedRole: {
-        // Follows an older message from the same side within two minutes.
+        // Follows an older message from the same person within two minutes.
         const int older = index.row() + 1;
         return older < m_messages.size() && m_messages[older].out == message.out &&
+               m_messages[older].from == message.from && m_messages[older].kind != "note" &&
                message.ts - m_messages[older].ts < 120000;
+    }
+    case FromRole: return message.from.isEmpty() || !nameOf ? QString() : nameOf(message.from);
+    case DeliveryRole: {
+        // In a group: how many it has reached, while some are still waiting.
+        if (!message.out || message.waiting.isEmpty())
+            return QString();
+        return message.waiting.isEmpty() ? QString() : tr("waiting for %n", "", int(message.waiting.size()));
     }
     }
     if (message.kind == "file" && offerInfo) {
-        const QVariantMap info = offerInfo(message.offer);
+        const QVariantMap info = offerInfo(message);
         switch (role) {
         case OfferNameRole: return info.value("name", message.text);
         case OfferSizeRole: return info.value("size");
@@ -261,9 +337,18 @@ void MessageModel::setStatus(const QString &id, const QString &status) {
         }
 }
 
+void MessageModel::update(const Message &message) {
+    for (int i = 0; i < m_messages.size(); ++i)
+        if (m_messages[i].id == message.id) {
+            m_messages[i] = message;
+            emit dataChanged(index(i), index(i));
+            return;
+        }
+}
+
 void MessageModel::refreshOffer(const QString &offer) {
     for (int i = 0; i < m_messages.size(); ++i)
-        if (m_messages[i].offer == offer)
+        if (m_messages[i].offer == offer || m_messages[i].offers.contains(offer))
             emit dataChanged(index(i), index(i), {OfferNameRole, OfferSizeRole, OfferStateRole, OfferCountRole});
 }
 
@@ -273,6 +358,10 @@ QJsonObject Transfer::toJson() const {
     QJsonObject object{{"id", id}, {"peer", peer}, {"peerName", peerName}, {"name", name}, {"state", state},
                        {"error", error}, {"out", out}, {"auto", autoResume}, {"total", double(total)},
                        {"done", double(done)}, {"ts", double(ts)}, {"files", Protocol::entriesToJson(entries)}};
+    if (!group.isEmpty()) {
+        object.insert("group", group);
+        object.insert("groupName", groupName);
+    }
     if (out)
         object.insert("sources", QJsonArray::fromStringList(sources));
     else
@@ -293,6 +382,8 @@ Transfer *Transfer::fromJson(const QJsonObject &object) {
     transfer->total = qint64(object.value("total").toDouble());
     transfer->done = qint64(object.value("done").toDouble());
     transfer->ts = qint64(object.value("ts").toDouble());
+    transfer->group = object.value("group").toString();
+    transfer->groupName = object.value("groupName").toString();
     const QVariantList sources = object.value("sources").toArray().toVariantList();
     for (const QVariant &v : sources)
         transfer->sources.append(v.toString());
@@ -337,7 +428,7 @@ QVariant TransferModel::data(const QModelIndex &index, int role) const {
     const Transfer &t = *m_transfers[index.row()];
     switch (role) {
     case IdRole: return t.id;
-    case PeerNameRole: return t.peerName;
+    case PeerNameRole: return t.groupName.isEmpty() ? t.peerName : tr("%1 in %2").arg(t.peerName, t.groupName);
     case OutgoingRole: return t.out;
     case NameRole: return t.name;
     case CountRole: return int(t.entries.size());

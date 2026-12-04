@@ -9,12 +9,21 @@
 #include "protocol.h"
 #include "store.h"
 
+struct Member {
+    QString id, name;
+};
+
+// A person, or a group of people (with its members and when the list last
+// changed, so the newest version wins when members disagree).
 struct Peer {
     QString id, name, lastText;
     qint64 lastTs = 0;
     int unread = 0;
     bool online = false;
     bool pending = false;
+    bool group = false;
+    QList<Member> members;
+    qint64 rev = 0;
 };
 
 // Everyone we've met, most recent conversation first.
@@ -24,7 +33,7 @@ class PeerModel : public QAbstractListModel {
 
 public:
     enum Role { IdRole = Qt::UserRole + 1, NameRole, LabelRole, InitialsRole, LastTextRole, LastTimeRole,
-                UnreadRole, OnlineRole, ColorRole };
+                UnreadRole, OnlineRole, ColorRole, GroupRole, MembersRole };
 
     using QAbstractListModel::QAbstractListModel;
     int rowCount(const QModelIndex &parent = {}) const override;
@@ -44,6 +53,10 @@ public:
 
     // Adds the peer or updates its name; returns true when it's new.
     bool upsert(const QString &id, const QString &name);
+    // Adds or replaces a group; returns true when it's new.
+    bool upsertGroup(const QString &id, const QString &name, const QList<Member> &members, qint64 rev);
+    void remove(const QString &id);
+    QStringList groupIds() const;
     void setOnline(const QString &id, bool online);
     void setPending(const QString &id, bool pending);
     void touch(const QString &id, const QString &text, qint64 ts, bool unread);
@@ -66,7 +79,7 @@ class MessageModel : public QAbstractListModel {
 
 public:
     enum Role { IdRole = Qt::UserRole + 1, OutgoingRole, TextRole, TimeRole, StatusRole, KindRole, OfferRole,
-                OfferNameRole, OfferSizeRole, OfferStateRole, OfferCountRole, GroupedRole };
+                OfferNameRole, OfferSizeRole, OfferStateRole, OfferCountRole, GroupedRole, FromRole, DeliveryRole };
 
     using QAbstractListModel::QAbstractListModel;
     int rowCount(const QModelIndex &parent = {}) const override;
@@ -77,8 +90,10 @@ public:
     void add(const Message &message);
     void setStatus(const QString &id, const QString &status);
     void refreshOffer(const QString &offer);
+    void update(const Message &message);
 
-    std::function<QVariantMap(const QString &)> offerInfo;
+    std::function<QVariantMap(const Message &)> offerInfo;
+    std::function<QString(const QString &)> nameOf;
 
 private:
     QList<Message> m_messages;
@@ -86,6 +101,7 @@ private:
 
 struct Transfer {
     QString id, peer, peerName, name, state, error;
+    QString group, groupName;   // set when it was sent in a group
     bool out = false;
     bool autoResume = false;
     QString userStop;

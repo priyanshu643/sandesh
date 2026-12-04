@@ -2,11 +2,12 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// The sidebar: you, then everyone on the network and everyone you've talked
-// to. The selection is a liquid pill whose two edges spring at different
-// rates, so it stretches toward the next chat and settles into place.
-GlassPanel {
+// The sidebar: you, then your groups and everyone on the network or that
+// you've talked to, most recent first.
+Panel {
     id: panel
+
+    signal newGroup()
 
     ColumnLayout {
         anchors.fill: parent
@@ -19,7 +20,7 @@ GlassPanel {
 
             Rectangle {
                 width: 34; height: 34
-                radius: Math.min(theme.radius, 17)
+                radius: Math.min(theme.radius, 10)
                 color: theme.accentColor
                 Text {
                     anchors.centerIn: parent
@@ -35,38 +36,30 @@ GlassPanel {
                 Text {
                     text: "Sandesh"
                     font.pixelSize: 17
-                    font.weight: Font.DemiBold
+                    font.weight: Font.Bold
                     color: theme.foreground
                 }
                 Text {
                     Layout.fillWidth: true
-                    text: backend.myName
+                    text: backend.myName + " · " + qsTr("%n online", "", backend.onlineCount)
                     elide: Text.ElideRight
                     font.pixelSize: 12
-                    color: theme.alpha(theme.foreground, 0.6)
+                    color: theme.subtle
                 }
             }
-            Rectangle {
-                height: 22
-                width: onlineText.implicitWidth + 20
-                radius: Math.min(theme.radius, 11)
-                color: theme.alpha(theme.green, backend.onlineCount > 0 ? 0.16 : 0.0)
-                border.width: 1
-                border.color: theme.alpha(backend.onlineCount > 0 ? theme.green : theme.foreground, 0.3)
-                Text {
-                    id: onlineText
-                    anchors.centerIn: parent
-                    text: qsTr("%n online", "", backend.onlineCount)
-                    font.pixelSize: 11
-                    color: backend.onlineCount > 0 ? theme.green : theme.alpha(theme.foreground, 0.55)
-                }
+            FlatButton {
+                glyph: "\u{f0849}"
+                glyphSize: 17
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("New group (Ctrl+G)")
+                onClicked: panel.newGroup()
             }
         }
 
         Rectangle {
             Layout.fillWidth: true
             height: 1
-            color: Qt.rgba(1, 1, 1, theme.light ? 0.5 : 0.07)
+            color: theme.line
         }
 
         ListView {
@@ -77,31 +70,21 @@ GlassPanel {
             spacing: 2
             model: backend.peers
             currentIndex: backend.currentIndex
-            highlightFollowsCurrentItem: false
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
+            highlightMoveDuration: 220
+            highlightMoveVelocity: -1
             highlight: Rectangle {
-                id: pill
-                readonly property Item target: list.currentItem
-                property real lead: target ? target.y : 0
-                property real trail: target ? target.y : 0
-                Behavior on lead { SpringAnimation { spring: 5.5; damping: 0.4; epsilon: 0.2 } }
-                Behavior on trail { SpringAnimation { spring: 2.8; damping: 0.34; epsilon: 0.2 } }
-
-                visible: target !== null
                 width: list.width
-                y: Math.min(lead, trail)
-                height: (target ? target.height : 0) + Math.abs(lead - trail)
                 radius: theme.radius
-                color: theme.alpha(theme.accentColor, theme.light ? 0.22 : 0.16)
-                border.width: 1
-                border.color: theme.alpha(theme.accentColor, 0.45)
-
+                color: theme.surfaceHigh
                 Rectangle {
-                    x: Math.max(pill.radius, 8); width: parent.width - 2 * x
-                    y: 1; height: 1
-                    color: Qt.rgba(1, 1, 1, 0.22)
+                    width: 3
+                    height: parent.height - 20
+                    anchors.verticalCenter: parent.verticalCenter
+                    radius: 2
+                    color: theme.accentColor
                 }
             }
 
@@ -116,6 +99,8 @@ GlassPanel {
                 required property int unread
                 required property bool online
                 required property int colorIndex
+                required property bool isGroup
+                required property string membersText
 
                 width: list.width
                 height: 62
@@ -123,8 +108,7 @@ GlassPanel {
                 Rectangle {
                     anchors.fill: parent
                     radius: theme.radius
-                    color: Qt.rgba(1, 1, 1, hover.hovered && row.index !== list.currentIndex ? (theme.light ? 0.25 : 0.04) : 0)
-                    Behavior on color { ColorAnimation { duration: 120 } }
+                    color: hover.hovered && row.index !== list.currentIndex ? theme.alpha(theme.foreground, 0.04) : "transparent"
                 }
 
                 HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
@@ -132,14 +116,15 @@ GlassPanel {
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 10
+                    anchors.leftMargin: 12
                     anchors.rightMargin: 10
                     spacing: 12
 
                     Avatar {
                         initials: row.initials
                         colorIndex: row.colorIndex
-                        online: row.online
+                        online: row.online && !row.isGroup
+                        group: row.isGroup
                         size: 40
                     }
 
@@ -154,13 +139,13 @@ GlassPanel {
                                 text: row.label
                                 elide: Text.ElideRight
                                 font.pixelSize: 14
-                                font.weight: row.unread > 0 ? Font.Bold : Font.Medium
+                                font.weight: row.unread > 0 ? Font.Bold : Font.DemiBold
                                 color: theme.foreground
                             }
                             Text {
                                 text: row.lastTime
                                 font.pixelSize: 11
-                                color: row.unread > 0 ? theme.accentColor : theme.alpha(theme.foreground, 0.5)
+                                color: row.unread > 0 ? theme.accentColor : theme.subtle
                             }
                         }
                         RowLayout {
@@ -168,11 +153,12 @@ GlassPanel {
                             Text {
                                 Layout.fillWidth: true
                                 text: row.lastText.length > 0 ? row.lastText
+                                      : row.isGroup ? row.membersText
                                       : row.online ? qsTr("On this network") : qsTr("Not around")
                                 elide: Text.ElideRight
                                 maximumLineCount: 1
                                 font.pixelSize: 12
-                                color: theme.alpha(theme.foreground, row.unread > 0 ? 0.85 : 0.55)
+                                color: row.unread > 0 ? theme.foreground : theme.subtle
                             }
                             Rectangle {
                                 visible: row.unread > 0
@@ -195,22 +181,19 @@ GlassPanel {
             }
 
             add: Transition {
-                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 220 }
-                NumberAnimation { property: "x"; from: -20; to: 0; duration: 380; easing.type: Easing.OutBack }
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 200 }
             }
             move: Transition {
-                NumberAnimation { property: "y"; duration: 320; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
+                NumberAnimation { property: "y"; duration: 260; easing.type: Easing.OutCubic }
             }
             displaced: Transition {
-                NumberAnimation { property: "y"; duration: 320; easing.type: Easing.OutCubic }
-                NumberAnimation { property: "opacity"; to: 1; duration: 200 }
-                NumberAnimation { property: "x"; to: 0; duration: 200 }
+                NumberAnimation { property: "y"; duration: 260; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "opacity"; to: 1; duration: 160 }
             }
         }
     }
 
-    // Nobody yet: a slow ripple says Sandesh is listening. It only runs while
-    // it's visible.
+    // Nobody yet: a slow ripple says Sandesh is listening.
     Column {
         anchors.centerIn: parent
         anchors.verticalCenterOffset: 30
@@ -221,7 +204,6 @@ GlassPanel {
         Item {
             width: 72; height: 72
             anchors.horizontalCenter: parent.horizontalCenter
-
             Repeater {
                 model: 2
                 Rectangle {
@@ -260,7 +242,7 @@ GlassPanel {
             wrapMode: Text.Wrap
             text: qsTr("Looking for people on this network…")
             font.pixelSize: 14
-            font.weight: Font.Medium
+            font.weight: Font.DemiBold
             color: theme.foreground
         }
         Text {
@@ -269,7 +251,7 @@ GlassPanel {
             wrapMode: Text.Wrap
             text: qsTr("Friends show up here when they open Sandesh on the same Wi-Fi.")
             font.pixelSize: 12
-            color: theme.alpha(theme.foreground, 0.55)
+            color: theme.subtle
         }
     }
 }

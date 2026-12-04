@@ -1,13 +1,14 @@
 import QtQuick
 
-// Initials in a circle colored from the theme palette, with a green dot
-// while the person is on the network.
+// Initials in a circle coloured from the theme palette (a group gets a
+// rounded square and a people glyph), with a green dot while someone's here.
 Item {
     id: avatar
 
     property string initials: ""
     property int colorIndex: 0
     property bool online: false
+    property bool group: false
     property real size: 40
 
     readonly property var hues: [theme.blue, theme.green, theme.magenta, theme.yellow, theme.cyan, theme.red]
@@ -18,17 +19,16 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: width / 2
-        color: theme.alpha(avatar.hue, 0.22)
-        border.width: 1
-        border.color: theme.alpha(avatar.hue, 0.55)
+        radius: avatar.group ? Math.min(theme.radius + 2, width / 3) : width / 2
+        color: theme.alpha(avatar.hue, 0.2)
 
         Text {
             anchors.centerIn: parent
-            text: avatar.initials
+            text: avatar.group ? "\u{f0849}" : avatar.initials
             color: avatar.hue
-            font.pixelSize: Math.round(avatar.size * 0.38)
-            font.weight: Font.DemiBold
+            font.family: avatar.group ? "JetBrainsMono Nerd Font" : Qt.application.font.family
+            font.pixelSize: Math.round(avatar.size * (avatar.group ? 0.46 : 0.38))
+            font.weight: Font.Bold
         }
     }
 
@@ -40,7 +40,7 @@ Item {
         y: avatar.size - height + 1
         color: theme.green
         border.width: 2
-        border.color: theme.background
+        border.color: theme.surface
         scale: avatar.online ? 1 : 0
         Behavior on scale { SpringAnimation { spring: 5; damping: 0.3; epsilon: 0.01 } }
     }

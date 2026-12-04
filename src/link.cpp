@@ -82,6 +82,10 @@ void InboundSession::readLines() {
         m_socket->readAll();
         return;
     }
+    if (!m_call.isEmpty()) {
+        readMedia();
+        return;
+    }
     while (m_socket->canReadLine()) {
         QJsonObject object;
         if (!Protocol::decode(m_socket->readLine(Protocol::MaxLine), &object)) {
@@ -91,6 +95,10 @@ void InboundSession::readLines() {
         handle(object);
         if (m_serving || !m_socket || m_socket->state() != QAbstractSocket::ConnectedState)
             return;
+        if (!m_call.isEmpty()) {
+            readMedia();
+            return;
+        }
     }
     if (m_socket->bytesAvailable() > Protocol::MaxLine)
         m_socket->abort();
@@ -113,6 +121,14 @@ void InboundSession::handle(const QJsonObject &object) {
         beginServe(object);
         return;
     }
+    if (type == "media") {
+        // From here on the connection carries one side of a call: frames of
+        // [type: 1 byte][length: 4 bytes, big-endian][payload].
+        m_call = object.value("call").toString().left(64);
+        if (m_call.isEmpty())
+            m_socket->abort();
+        return;
+    }
     QHostAddress address = m_socket->peerAddress();
     bool ok = false;
     const quint32 ipv4 = address.toIPv4Address(&ok);
@@ -122,6 +138,24 @@ void InboundSession::handle(const QJsonObject &object) {
     const QString id = object.value("id").toString();
     if (!id.isEmpty())
         m_socket->write(Protocol::encode({{"t", "ack"}, {"id", id}}));
+}
+
+void InboundSession::readMedia() {
+    constexpr qint64 MaxFrame = 4 * 1024 * 1024;
+    while (m_socket && m_socket->bytesAvailable() >= 5) {
+        char header[5];
+        m_socket->peek(header, 5);
+        const quint32 length = (quint32(quint8(header[1])) << 24) | (quint32(quint8(header[2])) << 16) |
+                               (quint32(quint8(header[3])) << 8) | quint32(quint8(header[4]));
+        if (length > MaxFrame) {
+            m_socket->abort();
+            return;
+        }
+        if (m_socket->bytesAvailable() < 5 + qint64(length))
+            return;
+        m_socket->skip(5);
+        emit mediaFrame(m_peer, m_call, quint8(header[0]), m_socket->read(length));
+    }
 }
 
 void InboundSession::beginServe(const QJsonObject &object) {
@@ -228,6 +262,8 @@ void InboundSession::finish() {
     if (m_ticker)
         m_ticker->stop();
     m_file.close();
+    if (!m_call.isEmpty())
+        emit mediaClosed(m_peer, m_call);
     if (m_serving) {
         const bool complete = m_error.isEmpty() && m_index >= m_data.entries.size() &&
                               (!m_socket || m_socket->bytesToWrite() + m_socket->encryptedBytesToWrite() == 0);
@@ -278,6 +314,8 @@ void Link::accept(qintptr descriptor) {
     connect(session, &InboundSession::envelope, this, &Link::received);
     connect(session, &InboundSession::serveProgress, this, &Link::serveProgress);
     connect(session, &InboundSession::serveFinished, this, &Link::serveFinished);
+    connect(session, &InboundSession::mediaFrame, this, &Link::mediaFrame);
+    connect(session, &InboundSession::mediaClosed, this, &Link::mediaClosed);
     m_threads.removeAll(nullptr);
     m_threads.append(thread);
     thread->start();

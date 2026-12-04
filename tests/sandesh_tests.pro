@@ -1,4 +1,4 @@
-QT += core gui quick quickcontrols2 network dbus concurrent testlib
+QT += core gui quick quickcontrols2 network dbus concurrent multimedia testlib
 CONFIG += c++17 testcase
 TARGET = sandesh_tests
 TEMPLATE = app

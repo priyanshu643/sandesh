@@ -1,78 +1,42 @@
 import QtQuick
-import QtQuick.Effects
+import QtQuick.Shapes
 
-// What the glass sits on: the Omarchy wallpaper, downscaled, blurred, and
-// dimmed — or soft glows in the theme's colors when the wallpaper is a video
-// or missing. It's drawn once per resize or theme change and then cached by
-// the scene graph, so the glass above never blurs anything per frame.
+// A soft blend of the theme's accent and blue across the window, turning
+// once every three minutes: alive, but never in the way. Flat colours only,
+// so it costs nothing to draw.
 Item {
     id: root
+    readonly property real strength: theme.light ? 0.08 : 0.10
+    readonly property color accent: theme.accentColor
+    readonly property color second: theme.blue
+    readonly property real reach: Math.sqrt(width * width + height * height) / 2
+    property real angle: 0
+    clip: true
 
-    Rectangle {
-        anchors.fill: parent
-        color: theme.background
+    NumberAnimation on angle {
+        from: 0; to: 2 * Math.PI
+        duration: 180000
+        loops: Animation.Infinite
     }
 
-    Item {
-        id: scene
+    Rectangle { anchors.fill: parent; color: theme.background }
+
+    Shape {
         anchors.fill: parent
-        visible: false
-
-        Rectangle {
-            anchors.fill: parent
-            color: theme.background
-        }
-
-        // Under the wallpaper, so they only show when there's no image.
-        // (Toggling visibility inside a hidden effect source stops the
-        // blur from updating, so nothing in here is ever hidden.)
-        Item {
-            anchors.fill: parent
-
-            Rectangle {
-                width: parent.width * 0.55; height: width; radius: width / 2
-                x: -width * 0.15; y: -height * 0.2
-                color: theme.accentColor; opacity: 0.55
+        preferredRendererType: Shape.CurveRenderer
+        ShapePath {
+            strokeWidth: -1
+            fillGradient: LinearGradient {
+                x1: root.width / 2 - Math.cos(root.angle) * root.reach
+                y1: root.height / 2 - Math.sin(root.angle) * root.reach
+                x2: root.width / 2 + Math.cos(root.angle) * root.reach
+                y2: root.height / 2 + Math.sin(root.angle) * root.reach
+                GradientStop { position: 0; color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, root.strength) }
+                GradientStop { position: 0.4; color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0) }
+                GradientStop { position: 0.6; color: Qt.rgba(root.second.r, root.second.g, root.second.b, 0) }
+                GradientStop { position: 1; color: Qt.rgba(root.second.r, root.second.g, root.second.b, root.strength * 0.8) }
             }
-            Rectangle {
-                width: parent.width * 0.45; height: width; radius: width / 2
-                x: parent.width - width * 0.75; y: parent.height - height * 0.7
-                color: theme.magenta; opacity: 0.4
-            }
-            Rectangle {
-                width: parent.width * 0.3; height: width; radius: width / 2
-                x: parent.width * 0.45; y: parent.height * 0.1
-                color: theme.cyan; opacity: 0.25
-            }
+            PathRectangle { x: 0; y: 0; width: root.width; height: root.height }
         }
-
-        Image {
-            id: wallpaper
-            anchors.fill: parent
-            source: theme.wallpaper
-            fillMode: Image.PreserveAspectCrop
-            // It's about to be blurred, so a small decode is indistinguishable
-            // and keeps memory and upload time low.
-            sourceSize.width: 640
-            asynchronous: true
-            cache: false
-        }
-    }
-
-    MultiEffect {
-        anchors.fill: parent
-        source: scene
-        autoPaddingEnabled: false
-        blurEnabled: true
-        blur: 1.0
-        blurMax: 64
-        saturation: 0.15
-    }
-
-    // Keeps text readable over any wallpaper while letting its color through.
-    Rectangle {
-        anchors.fill: parent
-        color: theme.background
-        opacity: wallpaper.status === Image.Ready ? (theme.light ? 0.4 : 0.42) : 0.25
     }
 }

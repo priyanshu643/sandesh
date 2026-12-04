@@ -16,6 +16,9 @@ Item {
         ["Ctrl+O", qsTr("Send files")],
         ["Ctrl+Shift+O", qsTr("Send a folder")],
         ["Ctrl+Tab", qsTr("Switch between Chat and Files")],
+        ["Ctrl+G", qsTr("Make a group")],
+        ["Ctrl+Shift+C", qsTr("Voice call")],
+        ["Ctrl+Shift+V", qsTr("Video call")],
         ["Esc", qsTr("Close this, or stop typing")],
         ["? / F1", qsTr("Show these shortcuts")],
         ["Ctrl+Q", qsTr("Quit")]
@@ -30,12 +33,10 @@ Item {
         MouseArea { anchors.fill: parent; onClicked: overlay.dismissed() }
     }
 
-    GlassPanel {
+    Panel {
         anchors.centerIn: parent
         width: Math.min(480, parent.width - 48)
         height: grid.implicitHeight + 92
-        raised: true
-        strength: 2.2
 
         Text {
             x: 28; y: 24
