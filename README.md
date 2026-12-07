@@ -54,12 +54,12 @@ Omarchy) and on iPhone, and they all talk to each other.
 
 ### Omarchy / Arch Linux: ready-made package (easiest)
 
-1. Download `sandesh-0.3.0-1-x86_64.pkg.tar.zst` from the
+1. Download `sandesh-0.3.0-2-x86_64.pkg.tar.zst` from the
    [latest release](https://github.com/priyanshu643/sandesh/releases/latest).
 2. Install it from the folder you downloaded it to:
 
    ```sh
-   sudo pacman -U sandesh-0.3.0-1-x86_64.pkg.tar.zst
+   sudo pacman -U sandesh-0.3.0-2-x86_64.pkg.tar.zst
    ```
 
 3. Open **Sandesh** from the app launcher (`Super + Space` on Omarchy) and

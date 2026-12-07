@@ -84,14 +84,18 @@ bool Identity::createCertificate(QString *error) {
         BN_free(number);
     }
     if (ok) {
-        X509_NAME *name = X509_get_subject_name(certificate);
-        ok = X509_set_version(certificate, 2) && X509_gmtime_adj(X509_getm_notBefore(certificate), 0) &&
+        // A name of our own rather than the certificate's: OpenSSL 4 only
+        // hands that one out read-only.
+        X509_NAME *name = X509_NAME_new();
+        ok = name && X509_set_version(certificate, 2) && X509_gmtime_adj(X509_getm_notBefore(certificate), 0) &&
              X509_gmtime_adj(X509_getm_notAfter(certificate), 100L * 365 * 24 * 3600) &&
              X509_set_pubkey(certificate, key) &&
              X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char *>("sandesh"), -1, -1, 0) &&
-             X509_set_issuer_name(certificate, name) && X509_sign(certificate, key, EVP_sha256()) > 0 &&
+             X509_set_subject_name(certificate, name) && X509_set_issuer_name(certificate, name) &&
+             X509_sign(certificate, key, EVP_sha256()) > 0 &&
              PEM_write_bio_PrivateKey(keyBio, key, nullptr, nullptr, 0, nullptr, nullptr) &&
              PEM_write_bio_X509(certBio, certificate);
+        X509_NAME_free(name);
     }
     const QByteArray keyPem = ok ? drain(keyBio) : QByteArray(), certPem = ok ? drain(certBio) : QByteArray();
     BIO_free(keyBio);

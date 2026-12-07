@@ -1,6 +1,6 @@
 pkgname=sandesh
 pkgver=0.3.0
-pkgrel=1
+pkgrel=2
 pkgdesc='Chat, call and send files to people on the same Wi-Fi, no internet needed'
 arch=('x86_64' 'aarch64')
 license=('MIT')
@@ -10,15 +10,17 @@ makedepends=('gcc' 'make' 'pkgconf')
 source=()
 sha256sums=()
 
+# Always a fresh build folder: reusing the development one once left an old
+# version number inside the app.
 build() {
-  cd "$startdir/.."
-  mkdir -p build
-  cd build
-  qmake6 PREFIX=/usr ../sandesh.pro
+  rm -rf "$srcdir/build"
+  mkdir -p "$srcdir/build"
+  cd "$srcdir/build"
+  qmake6 PREFIX=/usr "$startdir/../sandesh.pro"
   make -j"$(nproc)"
 }
 
 package() {
-  cd "$startdir/../build"
+  cd "$srcdir/build"
   make INSTALL_ROOT="$pkgdir" install
 }
