@@ -54,7 +54,6 @@ class AppModel(private val context: Context) {
     val notifier = Notifier(context)
     val call = CallManager(context, this)
     val live = LiveManager(this)
-    val remote = RemoteManager(this)
 
     var myName by mutableStateOf("")
         private set
@@ -259,13 +258,11 @@ class AppModel(private val context: Context) {
         override fun mediaFrame(peer: String, call: String, type: Int, data: ByteArray) {
             this@AppModel.call.frame(peer, call, type, data)
             live.frame(peer, call, type, data)
-            remote.frame(peer, call, type, data)
         }
         override fun mediaClosed(peer: String, call: String) {
             main.post {
                 this@AppModel.call.mediaClosed(peer, call)
                 live.mediaClosed(peer, call)
-                remote.mediaClosed(peer, call)
             }
         }
         override fun relayStatus(status: String) { main.post { this@AppModel.relayStatus = status } }
@@ -349,7 +346,7 @@ class AppModel(private val context: Context) {
         }.start()
     }
 
-    // For calls, streams and remote screens: send if they're around.
+    // For calls and streams: send if they're around.
     fun signal(peer: String, envelope: JsonObject): Boolean {
         val net = net ?: return false
         if (peer !in online) return false
@@ -383,7 +380,6 @@ class AppModel(private val context: Context) {
         online = online - id
         call.peerGone(id)
         live.peerGone(id)
-        remote.peerGone(id)
     }
 
     fun isOnline(chat: String): Boolean {
@@ -421,7 +417,13 @@ class AppModel(private val context: Context) {
         }
         if (type.startsWith("live")) { live.signal(peer, envelope); return }
         if (type.startsWith("call")) { call.signal(peer, envelope); return }
-        if (type.startsWith("remote")) { remote.signal(peer, envelope); return }
+        // Nobody can see or control this phone: Sandesh has no way to grant
+        // it. Anyone who asks is told no at once.
+        if (type.startsWith("remote")) {
+            val id = envelope.str("remote")?.take(64)
+            if (type == "remote" && !id.isNullOrEmpty()) signal(peer, json("t" to "remote-no", "remote" to id, "reason" to "busy"))
+            return
+        }
         val known = peers[peer]
         if (known == null) {
             peers[peer] = Peer(id = peer, name = name.ifEmpty { "Someone" })

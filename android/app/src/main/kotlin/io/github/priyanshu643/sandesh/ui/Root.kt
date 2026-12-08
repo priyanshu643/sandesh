@@ -96,8 +96,8 @@ fun Root(model: AppModel, activity: MainActivity) {
 
     LaunchedEffect(call.state) { activity.overLockScreen(call.state == "ringing" || call.state == "live" || call.state == "connecting") }
     val view = LocalView.current
-    DisposableEffect(call.isActive || watching || model.remote.state == "open") {
-        view.keepScreenOn = call.isActive || watching || model.remote.state == "open"
+    DisposableEffect(call.isActive || watching) {
+        view.keepScreenOn = call.isActive || watching
         onDispose { }
     }
 
@@ -116,11 +116,6 @@ fun Root(model: AppModel, activity: MainActivity) {
             exit = fadeOut(tween(200)) + scaleOut(targetScale = 0.9f),
         ) { LiveScreen(model) }
 
-        AnimatedVisibility(
-            visible = model.remote.state != "idle",
-            enter = slideInVertically(bouncy()) { it } + fadeIn(),
-            exit = slideOutVertically(tween(250)) { it } + fadeOut(),
-        ) { RemoteScreen(model) }
 
         AnimatedVisibility(
             visible = callFull,
@@ -136,7 +131,6 @@ fun Root(model: AppModel, activity: MainActivity) {
 
         Toast(call.message) { call.message = "" }
         Toast(model.live.message) { model.live.message = "" }
-        Toast(model.remote.message) { model.remote.message = "" }
 
         model.problem?.let { text ->
             AlertDialog(

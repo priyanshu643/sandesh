@@ -26,10 +26,9 @@ Omarchy), on Android and on iPhone, and they all talk to each other.
   a movie or a song from Sandesh for everyone to watch or hear together.
   Everyone on the network, or just one chat, gets a notification and can
   watch on Linux or iPhone.
-- **Help a friend.** From a chat's menu, ask to see someone's screen,
-  control it, or open their terminal, without walking over. Nothing happens
-  until they press **Allow**, a red bar shows them who has access, and
-  either of you can stop it anytime.
+- **Nobody can get into your device.** Sandesh has no way for anyone to see
+  your screen, control it, or open a terminal on your computer or phone.
+  Your screen is only ever shown when you go live yourself.
 - **Block and delete.** Block someone and nothing from them reaches you.
   Delete a message for everyone, or a whole chat for both of you. Copy
   messages. Each chat shows a safety code you can compare to be sure
@@ -62,12 +61,12 @@ Omarchy), on Android and on iPhone, and they all talk to each other.
 
 ### Omarchy / Arch Linux: ready-made package (easiest)
 
-1. Download `sandesh-0.4.0-1-x86_64.pkg.tar.zst` from the
+1. Download `sandesh-0.4.1-1-x86_64.pkg.tar.zst` from the
    [latest release](https://github.com/priyanshu643/sandesh/releases/latest).
 2. Install it from the folder you downloaded it to:
 
    ```sh
-   sudo pacman -U sandesh-0.4.0-1-x86_64.pkg.tar.zst
+   sudo pacman -U sandesh-0.4.1-1-x86_64.pkg.tar.zst
    ```
 
 3. Open **Sandesh** from the app launcher (`Super + Space` on Omarchy) and
@@ -89,7 +88,7 @@ asks for your password.
 
 You need Qt 6 (base, declarative, wayland, imageformats, multimedia),
 OpenSSL, Wayland and PulseAudio (libpulse) development files, pkg-config,
-and a C++17 compiler. Controlling someone's keyboard uses `wtype`.
+and a C++17 compiler.
 
 ```sh
 git clone https://github.com/priyanshu643/sandesh
@@ -103,21 +102,17 @@ sudo make install
 
 1. Install Flatpak if you don't have it (`sudo pacman -S flatpak` on Arch,
    or see [flatpak.org/setup](https://flatpak.org/setup/)).
-2. Download `sandesh-0.4.0-x86_64.flatpak` from the
+2. Download `sandesh-0.4.1-x86_64.flatpak` from the
    [latest release](https://github.com/priyanshu643/sandesh/releases/latest).
 3. Install and open it:
 
    ```sh
-   flatpak install --user sandesh-0.4.0-x86_64.flatpak
+   flatpak install --user sandesh-0.4.1-x86_64.flatpak
    flatpak run io.github.priyanshu643.Sandesh
    ```
 
 If you already installed the Arch package, remove it first
 (`sudo pacman -R sandesh`) so the launcher doesn't show Sandesh twice.
-
-The Flatpak can't open terminals (there's no shell of yours inside it to
-offer, and no terminal app to show one in), and typing on someone else's
-screen needs `wtype` on the host. For those, use the Arch package.
 
 ### iPhone
 
@@ -143,17 +138,16 @@ again to reinstall it; your chats stay. Received files are in **Files → On My
 iPhone → Sandesh**. To get messages and calls while Sandesh is in the
 background, leave **Keep running in the background** on in Account.
 
-On iPhone you can watch anyone who goes live, see or control a Linux
-friend's screen after they allow it, use Tailscale or a relay under Account →
-Connections, and block, delete and copy like on Linux. Apple doesn't let
-apps share or control an iPhone's own screen, so going live and remote help
-start from Linux.
+On iPhone you can watch anyone who goes live, use Tailscale or a relay
+under Account → Connections, and block, delete and copy like on Linux.
+Apple doesn't let apps share an iPhone's own screen, so going live starts
+from Linux.
 
 ### Android
 
 The Android app is in [`android/`](android) (Kotlin and Jetpack Compose,
 Android 11 or newer). It isn't on the Play Store yet. Download
-`sandesh-0.4.0.apk` from the
+`sandesh-0.4.1.apk` from the
 [latest release](https://github.com/priyanshu643/sandesh/releases/latest) on
 the phone and open it to install (allow installing from your browser when
 Android asks). Sandesh tells you when a newer one is out.
@@ -175,10 +169,9 @@ and files arrive while the phone is locked; if Android still pauses it, tap
 **Allow** on the battery card there.
 
 On Android you can chat, make groups, send files and folders, make voice and
-video calls, watch anyone who goes live, and see or control a Linux
-friend's screen after they press Allow. Account → Connections has the same
-local network, Tailscale, relay and address options as Linux. Going live and
-sharing the phone's own screen or terminal aren't there yet.
+video calls, and watch anyone who goes live. Account → Connections has the
+same local network, Tailscale, relay and address options as Linux. Going
+live from a phone isn't there yet.
 
 ### Flathub
 
@@ -344,11 +337,9 @@ network is isolating clients. Tailscale or a relay gets around it.
   is played by Sandesh itself. Each viewer gets its own encrypted connection
   with JPEG pictures (about 15 a second, 1280 wide) and 48 kHz stereo sound;
   pictures are skipped for a viewer whose Wi‑Fi can't keep up.
-- **Remote help:** a request shows an Allow/Deny prompt on the other
-  computer. Allowed, their screen comes over like a stream; control sends
-  mouse moves and clicks to a virtual pointer and keys through `wtype`; a
-  terminal is their login shell on a pty, shown in a terminal window on
-  your side.
+- **No remote access:** there's no code in Sandesh that shows your screen
+  to someone who asks, takes mouse or keyboard input from anyone, or opens a
+  shell. Older versions that ask are told no at once.
 - **Blocking and deleting:** a blocked person's messages, files, calls and
   streams are dropped on arrival. Deleting for everyone sends a small
   "unsend" that the other side turns into "This message was deleted";

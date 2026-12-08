@@ -814,7 +814,7 @@ final class MediaOut {
         Net.queue.async { [weak self] in
             guard let self, self.ready, !self.done else { return }
             // At most two pictures in flight: anything more only adds delay.
-            let video = type == 2   // only pictures can be dropped; sound and input always go
+            let video = type == 2   // only pictures can be dropped; sound always goes
             if video && (self.videoPending >= 2 || self.pending > 12) { return }
             var frame = Data([type])
             withUnsafeBytes(of: UInt32(data.count).bigEndian) { frame.append(contentsOf: $0) }

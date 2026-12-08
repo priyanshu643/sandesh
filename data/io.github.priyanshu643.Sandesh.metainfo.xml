@@ -25,7 +25,7 @@
       <li>Groups: chat and share files with several people at once</li>
       <li>Voice and video calls, straight between computers, that you can minimize while you chat</li>
       <li>Go live: share your screen with its sound, or play a video or song for everyone to watch together</li>
-      <li>Help a friend: see or control their screen, or open their terminal, only after they allow it</li>
+      <li>No remote access: nobody can see or control your screen or open a terminal on your device</li>
       <li>Block people, delete messages or whole chats for both of you, and check a safety code</li>
       <li>Keeps running in the background, so messages and calls always reach you</li>
       <li>Received files are saved in Downloads/Sandesh</li>
@@ -44,7 +44,7 @@
   <screenshots>
     <screenshot type="default">
       <caption>Chatting in a group</caption>
-      <image>https://raw.githubusercontent.com/priyanshu643/sandesh/v0.4.0/docs/screenshot.png</image>
+      <image>https://raw.githubusercontent.com/priyanshu643/sandesh/v0.4.1/docs/screenshot.png</image>
     </screenshot>
   </screenshots>
 
@@ -66,6 +66,11 @@
   </requires>
 
   <releases>
+    <release version="0.4.1" date="2026-12-08">
+      <description>
+        <p>Remote access is gone for good: nobody can see or control your screen or open a terminal on your computer or phone through Sandesh, even if they ask.</p>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-12-08">
       <description>
         <p>Reach people beyond the local network: Tailscale, a relay server you run yourself (sandesh-relay comes with Sandesh), and addresses typed in by hand, in any mix, all end-to-end encrypted. A local HTTP API lets your own scripts send and read messages. New Android app, and the iPhone app can now see or control a Linux friend's screen.</p>

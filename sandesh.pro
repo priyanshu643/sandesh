@@ -5,7 +5,7 @@ TARGET = sandesh
 TEMPLATE = app
 
 APP_ID = io.github.priyanshu643.Sandesh
-VERSION = 0.4.0
+VERSION = 0.4.1
 DEFINES += SANDESH_APP_ID=\\\"$$APP_ID\\\" SANDESH_VERSION=\\\"$$VERSION\\\"
 
 # Keys and certificates are made with OpenSSL's library, which Qt's TLS
@@ -16,11 +16,10 @@ LIBS += -lcrypto
 # computer's sound from PulseAudio/PipeWire.
 CONFIG += link_pkgconfig
 PKGCONFIG += wayland-client libpulse-simple
-SOURCES += src/wayland/wlr-screencopy-unstable-v1.c src/wayland/wlr-virtual-pointer-unstable-v1.c
+SOURCES += src/wayland/wlr-screencopy-unstable-v1.c
 
 HEADERS += \
     src/api.h \
-    src/attach.h \
     src/backend.h \
     src/background.h \
     src/call.h \
@@ -36,7 +35,6 @@ HEADERS += \
     src/portalfilepicker.h \
     src/protocol.h \
     src/relay.h \
-    src/remote.h \
     src/screengrab.h \
     src/speedmeter.h \
     src/store.h \
@@ -44,13 +42,11 @@ HEADERS += \
     src/theme.h \
     src/transfer.h \
     src/translator.h \
-    src/updater.h \
-    src/virtualinput.h
+    src/updater.h
 
 SOURCES += \
     src/main.cpp \
     src/api.cpp \
-    src/attach.cpp \
     src/backend.cpp \
     src/background.cpp \
     src/call.cpp \
@@ -65,15 +61,13 @@ SOURCES += \
     src/portalfilepicker.cpp \
     src/protocol.cpp \
     src/relay.cpp \
-    src/remote.cpp \
     src/screengrab.cpp \
     src/store.cpp \
     src/systemaudio.cpp \
     src/theme.cpp \
     src/transfer.cpp \
     src/translator.cpp \
-    src/updater.cpp \
-    src/virtualinput.cpp
+    src/updater.cpp
 
 RESOURCES += src/resources.qrc
 

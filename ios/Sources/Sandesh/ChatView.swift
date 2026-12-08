@@ -75,13 +75,6 @@ struct ChatView: View {
                     Button { model.call.start(chatId, video: true) } label: { Image(systemName: "video.fill") }
                         .disabled(!online)
                     Menu {
-                        if !person.isBlocked {
-                            Button("See Their Screen", systemImage: "display") { model.remote.ask(chatId, "screen") }
-                                .disabled(!online)
-                            Button("Control Their Screen", systemImage: "cursorarrow.click.2") { model.remote.ask(chatId, "control") }
-                                .disabled(!online)
-                            Divider()
-                        }
                         Button("Encryption", systemImage: "lock.fill") { ui.showingCode = chatId }
                         if person.isBlocked {
                             Button("Unblock", systemImage: "hand.raised.slash") { model.setBlocked(chatId, false) }

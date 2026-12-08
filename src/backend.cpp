@@ -6,7 +6,6 @@
 
 #include "call.h"
 #include "live.h"
-#include "remote.h"
 #include "discovery.h"
 #include "filepicker.h"
 #include "format.h"
@@ -169,22 +168,6 @@ Backend::Backend(const Options &options, FilePicker *picker, QObject *parent)
     };
     m_live = new Live({}, live, this);
 
-    Remote::Hooks remote;
-    remote.send = hooks.send;
-    remote.address = hooks.address;
-    remote.name = hooks.name;
-    remote.myName = hooks.myName;
-    remote.myPort = hooks.myPort;
-    remote.asked = [this](const QString &peer, const QString &what) {
-        const QString name = m_peers.label(peer);
-        const QString text = what == "terminal" ? tr("%1 wants to open your terminal").arg(name)
-                           : what == "control" ? tr("%1 wants to control your screen").arg(name)
-                                               : tr("%1 wants to see your screen").arg(name);
-        if (m_notifier)
-            m_notifier->show("remote", text, tr("Open Sandesh to allow or deny"), QString::fromUtf8("\xf3\xb0\x8c\xbe"), peer);
-        emit raiseRequested();
-    };
-    m_remote = new Remote({}, remote, this);
     m_savePeers.setSingleShot(true);
     m_savePeers.setInterval(400);
     connect(&m_savePeers, &QTimer::timeout, this, [this] { m_store.savePeers(m_peers.toJson()); });
@@ -196,8 +179,6 @@ Backend::~Backend() {
     // Tell viewers it's over while the connections are still here.
     delete m_live;
     m_live = nullptr;
-    delete m_remote;
-    m_remote = nullptr;
     if (m_discovery)
         m_discovery->stop();
     delete m_relay;
@@ -270,9 +251,6 @@ bool Backend::start() {
     m_live->setTls(m_identity.tls());
     connect(m_link, &Link::mediaFrame, m_live, &Live::frame);
     connect(m_link, &Link::mediaClosed, m_live, &Live::mediaClosed);
-    m_remote->setTls(m_identity.tls());
-    connect(m_link, &Link::mediaFrame, m_remote, &Remote::frame);
-    connect(m_link, &Link::mediaClosed, m_remote, &Remote::mediaClosed);
     m_link->setName(m_identity.name());
     connect(m_link, &Link::received, this, &Backend::received);
     connect(m_link, &Link::delivered, this, &Backend::delivered);
@@ -976,7 +954,6 @@ void Backend::gone(const QString &peer) {
     refreshGroupsOnline();
     m_call->peerGone(peer);
     m_live->peerGone(peer);
-    m_remote->peerGone(peer);
     if (m_link)
         m_link->forget(peer);
     emit onlineChanged();
@@ -1046,8 +1023,13 @@ void Backend::received(const QString &peer, const QString &name, const QHostAddr
         m_live->signal(peer, envelope);
         return;
     }
+    // Nobody can see, control or open a terminal on this computer: Sandesh
+    // has no way to grant it. Older versions that ask are told no at once.
     if (type.startsWith("remote")) {
-        m_remote->signal(peer, envelope);
+        const QString id = envelope.value("remote").toString().left(64);
+        if (type == "remote" && !id.isEmpty())
+            if (m_link)
+                m_link->send(peer, {{"t", "remote-no"}, {"remote", id}, {"reason", "busy"}});
         return;
     }
     if (type == "gmsg" || type == "gnote" || (type == "offer" && envelope.contains("group"))) {
@@ -1636,9 +1618,6 @@ void Backend::savePeersSoon() { m_savePeers.start(); }
 
 QObject *Backend::call() const { return m_call; }
 QObject *Backend::live() const { return m_live; }
-QObject *Backend::remote() const { return m_remote; }
-
-void Backend::attachTerminal(const QString &id, QLocalSocket *socket) { m_remote->attach(id, socket); }
 
 void Backend::pickLiveFile(const QString &target) {
     if (!m_picker)

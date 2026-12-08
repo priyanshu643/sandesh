@@ -817,6 +817,5 @@ class Net(
         const val AUDIO = 1        // 20 ms of 48 kHz mono 16-bit PCM
         const val PICTURE = 2      // one JPEG
         const val STEREO = 3       // 20 ms of 48 kHz stereo 16-bit PCM
-        const val INPUT = 4        // a mouse or key event, as JSON
     }
 }

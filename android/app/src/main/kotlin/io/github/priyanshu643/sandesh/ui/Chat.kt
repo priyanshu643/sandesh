@@ -55,12 +55,10 @@ import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.rounded.Mouse
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -234,17 +232,6 @@ private fun ChatTopBar(model: AppModel, peer: Peer, online: Boolean, activity: M
                             onClick = { pick { ui.leaving = peer.id } },
                         )
                     } else {
-                        if (!peer.blocked) {
-                            DropdownMenuItem(
-                                text = { Text("See their screen") }, enabled = online,
-                                leadingIcon = { Icon(Icons.Rounded.Tv, null) }, onClick = { pick { model.remote.ask(peer.id, "screen") } },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Control their screen") }, enabled = online,
-                                leadingIcon = { Icon(Icons.Rounded.Mouse, null) }, onClick = { pick { model.remote.ask(peer.id, "control") } },
-                            )
-                            HorizontalDivider()
-                        }
                         DropdownMenuItem(text = { Text("Encryption") }, leadingIcon = { Icon(Icons.Rounded.Lock, null) }, onClick = { pick { ui.showingCode = peer.id } })
                         DropdownMenuItem(
                             text = { Text(if (peer.blocked) "Unblock" else "Block") },

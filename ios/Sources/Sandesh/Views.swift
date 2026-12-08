@@ -55,11 +55,11 @@ struct RootView: View {
             }
         }
         .animation(.spring(duration: 0.35), value: model.call.minimized)
-        .fullScreenCover(isPresented: Binding(get: { callShown || model.live.watching != nil || model.remote.state != "idle" },
-                                              set: { if !$0 { model.live.leave(); model.remote.end() } })) {
-            // A call (ringing or open) comes first; then someone's screen; then a stream.
+        .fullScreenCover(isPresented: Binding(get: { callShown || model.live.watching != nil },
+                                              set: { if !$0 { model.live.leave() } })) {
+            // A call (ringing or open) comes first; otherwise the stream.
             Group {
-                if callShown { CallView() } else if model.remote.state != "idle" { RemoteView() } else { LiveView() }
+                if callShown { CallView() } else { LiveView() }
             }
             .environment(model)
         }
@@ -67,10 +67,6 @@ struct RootView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(model.problem ?? "")
-        }
-        .alert(model.remote.message, isPresented: Binding(get: { !model.remote.message.isEmpty && model.remote.state == "idle" },
-                                                          set: { if !$0 { model.remote.message = "" } })) {
-            Button("OK", role: .cancel) {}
         }
     }
 }

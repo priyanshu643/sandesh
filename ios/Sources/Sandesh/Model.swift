@@ -163,7 +163,6 @@ final class AppModel {
     var addresses: [String] = []
     var tailnet: [String] = []
     var relayStatus = ""
-    let remote = RemoteManager()
 
     @ObservationIgnored let store = Store()
     @ObservationIgnored private var net: Net?
@@ -228,11 +227,9 @@ final class AppModel {
             net.name = myName
             let call = self.call
             let live = self.live
-            let remote = self.remote
             net.mediaFrame = { peer, id, type, data in
                 call.frame(peer, id, type, data)
                 live.frame(peer, id, type, data)
-                remote.frame(peer, id, type, data)
             }
             self.net = net
         } catch {
@@ -240,7 +237,6 @@ final class AppModel {
         }
         setUpCalls()
         setUpLive()
-        setUpRemote()
         Notifier.shared.onOpen = { [weak self] chat in MainActor.assumeIsolated { self?.show(chat) } }
         Notifier.shared.shouldShowInForeground = { [weak self] chat in
             MainActor.assumeIsolated { self.map { !$0.active || $0.current != chat } ?? true }
@@ -349,11 +345,6 @@ final class AppModel {
         return found
     }
 
-    private func setUpRemote() {
-        remote.send = call.send
-        remote.nameOf = { [weak self] peer in self?.peers[peer]?.name ?? "Someone" }
-        remote.open = call.open
-    }
 
     // Leaving the app: keep listening if allowed (so messages, files and
     // calls still arrive), otherwise say goodbye.
@@ -433,7 +424,6 @@ final class AppModel {
             MainActor.assumeIsolated {
                 self?.call.mediaClosed(peer, call)
                 self?.live.mediaClosed(peer, call)
-                self?.remote.mediaClosed(peer, call)
             }
         }
         events.relayStatus = { [weak self] status in MainActor.assumeIsolated { self?.relayStatus = status } }
@@ -503,7 +493,6 @@ final class AppModel {
         online.remove(id)
         call.peerGone(id)
         live.peerGone(id)
-        remote.peerGone(id)
     }
 
     func isOnline(_ chat: String) -> Bool {
@@ -541,8 +530,12 @@ final class AppModel {
                                  status: "received", from: peer, kind: "note"))
             return
         }
+        // Nobody can see or control this iPhone: Sandesh has no way to grant
+        // it. Anyone who asks is told no at once.
         if type.hasPrefix("remote") {
-            remote.signal(peer, envelope)
+            if type == "remote", let id = (envelope["remote"] as? String).map({ String($0.prefix(64)) }), !id.isEmpty {
+                _ = call.send(peer, ["t": "remote-no", "remote": id, "reason": "busy"])
+            }
             return
         }
         if type.hasPrefix("live") {

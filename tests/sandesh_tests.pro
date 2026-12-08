@@ -13,4 +13,4 @@ SOURCES -= ../src/main.cpp
 RESOURCES += ../src/resources.qrc
 CONFIG += link_pkgconfig
 PKGCONFIG += wayland-client libpulse-simple
-SOURCES += ../src/wayland/wlr-screencopy-unstable-v1.c ../src/wayland/wlr-virtual-pointer-unstable-v1.c
+SOURCES += ../src/wayland/wlr-screencopy-unstable-v1.c
