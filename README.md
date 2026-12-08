@@ -3,7 +3,7 @@
 Chat, call and send files to people on the same Wi‑Fi. Nothing goes through
 the internet and there's no server or account. Sandesh opens instantly
 because your chats are files on your own disk. It runs on Linux (made for
-Omarchy) and on iPhone, and they all talk to each other.
+Omarchy), on Android and on iPhone, and they all talk to each other.
 
 - **Just a name.** The first launch asks what friends should call you. Anyone
   on the same network who opens Sandesh shows up by name. Addresses are never
@@ -139,6 +139,31 @@ On iPhone you can watch anyone who goes live, and block, delete and copy
 like on Linux. Apple doesn't let apps share or control an iPhone's screen,
 so going live and remote help start from Linux.
 
+### Android
+
+The Android app is in [`android/`](android) (Kotlin and Jetpack Compose,
+Android 11 or newer). It isn't on the Play Store yet. To build it, open the
+`android` folder in Android Studio and press Run with your phone plugged in
+(USB debugging on), or from a terminal:
+
+```sh
+cd android
+./gradlew assembleRelease   # app/build/outputs/apk/release/app-release.apk
+```
+
+Then copy the `.apk` to your phone and open it to install.
+
+On first launch it asks to find nearby devices and to show notifications;
+allow both. Received files go to **Download/Sandesh**. **Keep running in the
+background** (in Account) keeps a quiet notification up so messages, calls
+and files arrive while the phone is locked; if Android still pauses it, tap
+**Allow** on the battery card there.
+
+On Android you can chat, make groups, send files and folders, make voice and
+video calls, watch anyone who goes live, and see or control a Linux
+friend's screen after they press Allow. Going live and sharing the phone's
+own screen or terminal aren't there yet.
+
 ### Flathub
 
 Coming soon as `io.github.priyanshu643.Sandesh`.
@@ -269,6 +294,13 @@ SANDESH_HOME=/tmp/sandesh-b SANDESH_PORT=0 build/sandesh
 
 C++17 and Qt Quick, built with qmake. The logic is in `src/*.cpp` and the
 window is in `src/*.qml`.
+
+The Android app's protocol code is a plain Kotlin module with its own tests,
+which run on the computer:
+
+```sh
+cd android && ./gradlew :core:test
+```
 
 ## Built with Claude Code
 
