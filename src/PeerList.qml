@@ -10,6 +10,7 @@ Panel {
     signal newGroup()
     signal quit()
     signal goLive()
+    signal connections()
 
     ColumnLayout {
         anchors.fill: parent
@@ -82,6 +83,10 @@ Panel {
                 Menu {
                     id: moreMenu
                     y: moreButton.height + 4
+                    MenuItem {
+                        text: qsTr("Connections…")
+                        onTriggered: panel.connections()
+                    }
                     MenuItem {
                         text: qsTr("Start when I log in")
                         checkable: true
@@ -195,7 +200,7 @@ Panel {
                                 Layout.fillWidth: true
                                 text: row.lastText.length > 0 ? row.lastText
                                       : row.isGroup ? row.membersText
-                                      : row.online ? qsTr("On this network") : qsTr("Not around")
+                                      : row.online ? qsTr("Online") : qsTr("Not around")
                                 elide: Text.ElideRight
                                 maximumLineCount: 1
                                 font.pixelSize: 12

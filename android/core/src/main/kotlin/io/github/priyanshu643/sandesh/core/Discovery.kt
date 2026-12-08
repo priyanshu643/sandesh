@@ -28,6 +28,17 @@ class Discovery(
     var name = ""
     var tcpPort = 0
 
+    // Which ways to find people (all on the executor): broadcasts and probes
+    // on the local network, Tailscale's 100.64.0.0/10, and addresses to probe
+    // directly every two seconds. Anything heard from a way that's off is
+    // ignored, unless it comes from one of the direct addresses.
+    var lan = true
+    var tailscale = true
+    var targets: List<String> = emptyList()
+    var onTailnet: (host: String) -> Unit = {}
+
+    fun knows(peer: String) = sightings.containsKey(peer)
+
     private data class Sighting(val name: String, val host: String, val port: Int, var last: Long)
 
     private var socket: DatagramSocket? = null
@@ -58,6 +69,7 @@ class Discovery(
             val bye = packet("bye")
             broadcast(bye)
             for (sighting in sightings.values) send(bye, sighting.host)
+            for (target in targets) send(bye, target)
         }
         timer?.cancel(false)
         timer = null
@@ -88,12 +100,14 @@ class Discovery(
         if (socket == null || name.isEmpty() || tcpPort == 0) return
         broadcast(packet(if (probe) "probe" else "beacon"))
         val ask = packet("probe")
-        for (sighting in sightings.values) send(ask, sighting.host)
+        val asked = HashSet<String>()
+        for (sighting in sightings.values) if (asked.add(sighting.host)) send(ask, sighting.host)
+        for (target in targets) if (asked.add(target)) send(ask, target)
     }
 
     // A probe to every address nearby, for networks that drop broadcasts.
     private fun sweep() {
-        if (socket == null || name.isEmpty() || tcpPort == 0) return
+        if (!lan || socket == null || name.isEmpty() || tcpPort == 0) return
         val data = packet("probe")
         val sent = HashSet<Int>()
         for ((address, prefix) in networks()) {
@@ -112,6 +126,7 @@ class Discovery(
     }
 
     private fun broadcast(data: ByteArray) {
+        if (!lan) return
         send(data, -1) // 255.255.255.255
         for ((address, prefix) in networks()) {
             if (prefix in 1..30) send(data, address or (-1 ushr prefix))
@@ -138,6 +153,7 @@ class Discovery(
         if (obj.str("app") != "sandesh") return
         val peer = obj.str("id") ?: return
         if (peer == id || !Wire.isPeerId(peer)) return
+        if (host !in targets && (if (isTailnet(host)) !tailscale else !lan)) return
         val type = obj.str("t") ?: ""
         if (type == "bye") {
             if (sightings.remove(peer) != null) onGone(peer)
@@ -149,8 +165,18 @@ class Discovery(
         if (name.isEmpty() || port <= 0 || port > 65535) return
         val now = System.nanoTime()
         val old = sightings[peer]
+        // Heard over two paths (Wi-Fi and Tailscale)? Stick to the local
+        // network, and only switch when the current path goes quiet.
+        if (old != null && old.host != host) {
+            val better = isTailnet(old.host) && !isTailnet(host)
+            val stale = now - old.last > 5_000_000_000L
+            if (!better && !stale) return
+        }
         sightings[peer] = Sighting(name, host, port, now)
-        if (old == null || old.name != name || old.host != host || old.port != port) onSeen(peer, name, host, port)
+        if (old == null || old.name != name || old.host != host || old.port != port) {
+            if (isTailnet(host)) onTailnet(host)
+            onSeen(peer, name, host, port)
+        }
     }
 
     private fun expire() {
@@ -201,6 +227,11 @@ class Discovery(
                 }
             }
             return result
+        }
+
+        fun isTailnet(host: String): Boolean {
+            val parts = host.split(".").mapNotNull { it.toIntOrNull() }
+            return parts.size == 4 && parts[0] == 100 && parts[1] in 64..127
         }
 
         fun string(ip: Int) = "${ip ushr 24 and 0xFF}.${ip ushr 16 and 0xFF}.${ip ushr 8 and 0xFF}.${ip and 0xFF}"

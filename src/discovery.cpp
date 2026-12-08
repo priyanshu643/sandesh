@@ -33,9 +33,40 @@ bool Discovery::start(QString *error) {
     return true;
 }
 
+void Discovery::setLan(bool on) {
+    if (m_lan == on)
+        return;
+    m_lan = on;
+    if (on && !m_name.isEmpty() && m_tcpPort)
+        broadcast(packet("probe"));
+}
+
+void Discovery::setTailscale(bool on) { m_tailscale = on; }
+
+void Discovery::setTargets(const QList<QHostAddress> &targets) {
+    const bool more = targets.size() > m_targets.size();
+    m_targets = targets;
+    if (more && !m_name.isEmpty() && m_tcpPort)
+        announce();
+}
+
+bool Discovery::isTailnet(const QHostAddress &address) {
+    return address.isInSubnet(QHostAddress("100.64.0.0"), 10);
+}
+
+bool Discovery::allowed(const QHostAddress &address) const {
+    if (m_targets.contains(address))
+        return true;
+    return isTailnet(address) ? m_tailscale : m_lan;
+}
+
 void Discovery::stop() {
-    if (m_socket.state() == QAbstractSocket::BoundState && !m_name.isEmpty())
-        broadcast(packet("bye"));
+    if (m_socket.state() == QAbstractSocket::BoundState && !m_name.isEmpty()) {
+        const QByteArray bye = packet("bye");
+        broadcast(bye);
+        for (const QHostAddress &target : std::as_const(m_targets))
+            m_socket.writeDatagram(bye, target, m_port);
+    }
     m_beacon.stop();
     m_expiry.stop();
 }
@@ -49,9 +80,15 @@ void Discovery::setName(const QString &name) {
 
 void Discovery::setTcpPort(quint16 port) { m_tcpPort = port; }
 
+// A beacon for everyone on the local network, and a probe straight to each
+// direct address, which their Sandesh answers with a beacon.
 void Discovery::announce() {
-    if (!m_name.isEmpty() && m_tcpPort)
-        broadcast(packet("beacon"));
+    if (m_name.isEmpty() || !m_tcpPort)
+        return;
+    broadcast(packet("beacon"));
+    const QByteArray probe = packet("probe");
+    for (const QHostAddress &target : std::as_const(m_targets))
+        m_socket.writeDatagram(probe, target, m_port);
 }
 
 QByteArray Discovery::packet(const QString &type) const {
@@ -64,6 +101,8 @@ QByteArray Discovery::packet(const QString &type) const {
 // broadcast address so copies on one machine find each other too: a plain
 // localhost packet would reach only one of the sockets sharing the port.
 void Discovery::broadcast(const QByteArray &data) {
+    if (!m_lan)
+        return;
     QSet<QHostAddress> targets{QHostAddress::Broadcast, QHostAddress("127.255.255.255")};
     for (const QNetworkInterface &interface : QNetworkInterface::allInterfaces()) {
         const auto flags = interface.flags();
@@ -88,6 +127,13 @@ void Discovery::read() {
         const QString type = object.value("t").toString();
         if (id == m_id || !Protocol::isPeerId(id))
             continue;
+        QHostAddress address = datagram.senderAddress();
+        bool ok = false;
+        const quint32 ipv4 = address.toIPv4Address(&ok);
+        if (ok)
+            address = QHostAddress(ipv4);
+        if (!allowed(address))
+            continue;
 
         if (type == "bye") {
             if (m_sightings.remove(id))
@@ -101,11 +147,6 @@ void Discovery::read() {
         const int port = object.value("port").toInt();
         if (name.isEmpty() || port <= 0 || port > 65535)
             continue;
-        QHostAddress address = datagram.senderAddress();
-        bool ok = false;
-        const quint32 ipv4 = address.toIPv4Address(&ok);
-        if (ok)
-            address = QHostAddress(ipv4);
 
         // A peer is often heard over several paths at once: a cable and
         // Wi-Fi, or loopback and Wi-Fi on one machine. Stick to the fastest
@@ -141,6 +182,10 @@ void Discovery::read() {
 int Discovery::pathRank(const QHostAddress &address) {
     if (address.isLoopback())
         return 4;
+    // Tailscale works from anywhere but goes through WireGuard (and maybe a
+    // relay): any path on the local network is better.
+    if (isTailnet(address))
+        return 0;
     for (const QNetworkInterface &interface : QNetworkInterface::allInterfaces()) {
         for (const QNetworkAddressEntry &entry : interface.addressEntries()) {
             if (entry.ip() == address)

@@ -191,7 +191,7 @@ private fun ChatTopBar(model: AppModel, peer: Peer, online: Boolean, activity: M
                         targetState = when {
                             peer.isGroup -> model.memberNames(peer.id)
                             peer.blocked -> "Blocked"
-                            online -> "Nearby"
+                            online -> "Online"
                             else -> "Not around · messages wait for them"
                         },
                         transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -275,7 +275,7 @@ private fun Messages(model: AppModel, peer: Peer, messages: List<Message>, modif
                 Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Messages go straight to ${if (peer.isGroup) "everyone in ${peer.name}" else peer.name} over your Wi-Fi, encrypted. Nothing goes through the internet.",
+                    "Messages go straight to ${if (peer.isGroup) "everyone in ${peer.name}" else peer.name}, encrypted end to end.",
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

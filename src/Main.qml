@@ -117,6 +117,7 @@ ApplicationWindow {
                 Layout.fillHeight: true
                 onNewGroup: groupDialog.start(false)
                 onGoLive: liveDialog.start()
+                onConnections: connectionsDialog.open()
                 onQuit: win.requestQuit()
             }
 
@@ -554,6 +555,7 @@ ApplicationWindow {
 
     GroupDialog { id: groupDialog }
     LiveDialog { id: liveDialog }
+    ConnectionsDialog { id: connectionsDialog }
 
     // Someone asks for your screen or terminal: nothing happens until you
     // press Allow.

@@ -1,5 +1,9 @@
 #include "backend.h"
 
+#include "api.h"
+#include "connections.h"
+#include "relay.h"
+
 #include "call.h"
 #include "live.h"
 #include "remote.h"
@@ -196,6 +200,8 @@ Backend::~Backend() {
     m_remote = nullptr;
     if (m_discovery)
         m_discovery->stop();
+    delete m_relay;
+    m_relay = nullptr;
     // Downloads stop where they are; their .part files resume next time.
     for (Transfer *t : std::as_const(m_transferById)) {
         if (!t->thread)
@@ -283,11 +289,28 @@ bool Backend::start() {
         m_discovery = new Discovery(m_identity.id(), m_options.discoveryPort, this);
         m_discovery->setTcpPort(m_link->port());
         m_discovery->setName(m_identity.name());
-        connect(m_discovery, &Discovery::seen, this, &Backend::seen);
-        connect(m_discovery, &Discovery::gone, this, &Backend::gone);
+        connect(m_discovery, &Discovery::seen, this, &Backend::directSeen);
+        connect(m_discovery, &Discovery::gone, this, &Backend::directGone);
         if (!m_discovery->start(&error))
             addProblem(error);
     }
+
+    // The other ways to reach people: Tailscale, typed-in addresses, a
+    // relay, and the local API.
+    m_connections = new Connections(m_options.dataDirectory, this);
+    m_relay = new RelayClient(m_identity.id(), this);
+    m_relay->setName(m_identity.name());
+    m_relay->setLocalPort(m_link->port());
+    connect(m_relay, &RelayClient::seen, this, &Backend::relaySeen);
+    connect(m_relay, &RelayClient::gone, this, &Backend::relayGone);
+    connect(m_relay, &RelayClient::statusChanged, m_connections, &Connections::setRelayStatus);
+    m_api = new Api(this, this);
+    connect(m_connections, &Connections::changed, this, &Backend::applyConnections);
+    connect(m_connections, &Connections::targetsChanged, this, [this] {
+        if (m_discovery)
+            m_discovery->setTargets(m_connections->targets());
+    });
+    applyConnections();
 
     for (const QString &peer : m_peers.idsWithPending())
         chat(peer);
@@ -308,8 +331,62 @@ bool Backend::setName(const QString &name) {
         m_link->setName(m_identity.name());
     if (m_discovery)
         m_discovery->setName(m_identity.name());
+    if (m_relay)
+        m_relay->setName(m_identity.name());
     emit profileChanged();
     return true;
+}
+
+QObject *Backend::connectionsObject() const { return m_connections; }
+
+void Backend::applyConnections() {
+    if (!m_connections)
+        return;
+    if (m_discovery) {
+        m_discovery->setLan(m_connections->lan());
+        m_discovery->setTailscale(m_connections->tailscale());
+        m_discovery->setTargets(m_connections->targets());
+    }
+    if (m_relay)
+        m_relay->configure(m_connections->relayInfo(), m_connections->relay());
+    if (m_api) {
+        if (m_connections->api()) {
+            QString error;
+            if (m_api->start(m_connections->apiToken(), &error))
+                m_connections->setApiStatus(tr("On at http://127.0.0.1:%1").arg(Api::Port));
+            else
+                m_connections->setApiStatus(error);
+        } else {
+            m_api->stop();
+            m_connections->setApiStatus(tr("Off"));
+        }
+    }
+}
+
+// Someone can be reachable directly (local network, Tailscale, a typed-in
+// address) and through the relay at the same time. Directly wins; the relay
+// takes over when the direct path goes quiet, and back again.
+void Backend::directSeen(const QString &peer, const QString &name, const QHostAddress &address, quint16 port) {
+    seen(peer, name, address, port);
+}
+
+void Backend::directGone(const QString &peer) {
+    if (m_relay && m_relay->knows(peer))
+        meet(peer, m_relay->nameOf(peer), QHostAddress::LocalHost, m_relay->bridgePort(peer));
+    else
+        gone(peer);
+}
+
+void Backend::relaySeen(const QString &peer, const QString &name, const QHostAddress &address, quint16 port) {
+    if (m_discovery && m_discovery->knows(peer))
+        return;
+    seen(peer, name, address, port);
+}
+
+void Backend::relayGone(const QString &peer) {
+    if (m_discovery && m_discovery->knows(peer))
+        return;
+    gone(peer);
 }
 
 int Backend::activeTransfers() const {
@@ -356,6 +433,12 @@ void Backend::record(const QString &peer, const Message &message, bool unread) {
     QList<Message> &messages = chat(peer);
     m_store.appendMessage(peer, message);
     messages.append(message);
+    if (m_api && m_api->running() && !message.out && (message.kind == "text" || message.kind == "file")) {
+        const QString from = message.from.isEmpty() ? peer : message.from;
+        m_api->publish({{"type", "message"}, {"chat", peer}, {"chatName", m_peers.label(peer)},
+                        {"from", from}, {"fromName", memberName(peer, from)}, {"id", message.id},
+                        {"kind", message.kind}, {"text", message.text}, {"ts", double(message.ts)}});
+    }
     if (peer == m_current)
         m_messages.add(message);
     const QString who = message.out ? tr("You") : memberName(peer, message.from);
@@ -521,26 +604,37 @@ void Backend::open(const QString &peer) {
 }
 
 void Backend::sendText(const QString &raw) {
+    const QString problem = sendTextTo(m_current, raw);
+    if (!problem.isEmpty() && !raw.trimmed().isEmpty() && !m_current.isEmpty() && !currentBlocked())
+        addProblem(problem);
+}
+
+QString Backend::sendTextTo(const QString &chat, const QString &raw, QString *id) {
     const QString text = raw.trimmed();
-    if (text.isEmpty() || m_current.isEmpty() || currentBlocked())
-        return;
-    if (text.size() > Protocol::MaxText) {
-        addProblem(tr("That message is too long to send as text; send it as a file instead"));
-        return;
-    }
+    if (text.isEmpty())
+        return tr("There's no text to send");
+    if (chat.isEmpty() || !m_peers.find(chat))
+        return tr("Pick someone to send to first");
+    if (m_peers.isBlocked(chat))
+        return tr("You blocked them");
+    if (text.size() > Protocol::MaxText)
+        return tr("That message is too long to send as text; send it as a file instead");
     Message message;
     message.id = newId();
     message.out = true;
     message.text = text;
     message.ts = now();
     message.status = "pending";
-    if (currentIsGroup()) {
-        message.waiting = groupRecipients(m_current);
+    if (Protocol::isGroupId(chat)) {
+        message.waiting = groupRecipients(chat);
         if (message.waiting.isEmpty())
             message.status = "sent";
     }
-    record(m_current, message, false);
-    flushChat(m_current);
+    if (id)
+        *id = message.id;
+    record(chat, message, false);
+    flushChat(chat);
+    return {};
 }
 
 QJsonObject Backend::envelopeFor(const QString &recipient, const QString &chat, const Message &message) const {
@@ -1128,12 +1222,14 @@ void Backend::sendUrls(const QList<QUrl> &urls) {
 
 // Walking a big game folder can take a moment, so it happens off the UI
 // thread; the offer appears in the chat when the list of files is ready.
-void Backend::sendPaths(const QStringList &paths) {
-    if (m_current.isEmpty()) {
+void Backend::sendPaths(const QStringList &paths) { sendPathsTo(m_current, paths); }
+
+void Backend::sendPathsTo(const QString &chat, const QStringList &paths) {
+    if (chat.isEmpty()) {
         addProblem(tr("Pick someone to send to first"));
         return;
     }
-    if (currentBlocked())
+    if (m_peers.isBlocked(chat))
         return;
     if (!m_preparing.isEmpty() || paths.isEmpty())
         return;
@@ -1146,7 +1242,7 @@ void Backend::sendPaths(const QStringList &paths) {
         QStringList sources;
         QString error;
     };
-    const QString peer = m_current;
+    const QString peer = chat;
     auto *watcher = new QFutureWatcher<Result>(this);
     connect(watcher, &QFutureWatcher<Result>::finished, this, [this, watcher, peer] {
         const Result result = watcher->result();
@@ -1556,4 +1652,70 @@ void Backend::announceUpdate(const QString &version, const QString &url) {
     if (m_notifier)
         m_notifier->show("update", tr("Sandesh %1 is out").arg(version), tr("Click to see what's new and download it"),
                          QString::fromUtf8("\xf3\xb0\x9a\xb0"), url);
+}
+
+// --- The local API -------------------------------------------------------------
+
+QJsonArray Backend::apiPeers() const {
+    QJsonArray list;
+    for (int row = 0; row < m_peers.rowCount(); ++row) {
+        const QString id = m_peers.idAt(row);
+        const Peer *p = m_peers.find(id);
+        if (!p)
+            continue;
+        QJsonObject entry{{"id", id}, {"name", m_peers.label(id)}, {"online", p->online},
+                          {"group", p->group}, {"blocked", p->blocked}, {"unread", p->unread}};
+        if (p->group) {
+            QJsonArray members;
+            for (const Member &m : p->members)
+                members.append(QJsonObject{{"id", m.id}, {"name", m.name}});
+            entry.insert("members", members);
+        }
+        list.append(entry);
+    }
+    return list;
+}
+
+// A person or group by id, or by name (ignoring case).
+QString Backend::apiChat(const QString &nameOrId) const {
+    const QString wanted = nameOrId.trimmed();
+    if (wanted.isEmpty())
+        return {};
+    if (m_peers.find(wanted))
+        return wanted;
+    for (int row = 0; row < m_peers.rowCount(); ++row) {
+        const QString id = m_peers.idAt(row);
+        if (m_peers.label(id).compare(wanted, Qt::CaseInsensitive) == 0)
+            return id;
+    }
+    return {};
+}
+
+QJsonArray Backend::apiMessages(const QString &chatId, int limit) {
+    const QList<Message> &messages = chat(chatId);
+    QJsonArray list;
+    for (qsizetype i = qMax<qsizetype>(0, messages.size() - limit); i < messages.size(); ++i) {
+        const Message &m = messages[i];
+        const QString from = m.out ? m_identity.id() : (m.from.isEmpty() ? chatId : m.from);
+        list.append(QJsonObject{{"id", m.id}, {"out", m.out}, {"from", from},
+                                {"fromName", m.out ? m_identity.name() : memberName(chatId, from)},
+                                {"kind", m.kind}, {"text", m.text}, {"status", m.status}, {"ts", double(m.ts)}});
+    }
+    return list;
+}
+
+QString Backend::apiSend(const QString &chatId, const QString &text, QString *id) { return sendTextTo(chatId, text, id); }
+
+QString Backend::apiSendFiles(const QString &chatId, const QStringList &paths) {
+    if (paths.isEmpty())
+        return tr("Give at least one path");
+    for (const QString &path : paths)
+        if (!QFileInfo(path).isAbsolute() || !QFileInfo::exists(path))
+            return tr("%1 isn't a full path to something that exists").arg(path);
+    if (!m_preparing.isEmpty())
+        return tr("Still preparing the last files; try again in a moment");
+    if (m_peers.isBlocked(chatId))
+        return tr("You blocked them");
+    sendPathsTo(chatId, paths);
+    return {};
 }

@@ -24,6 +24,8 @@ final class Net {
         var downloadProgress: (String, Int64, Double) -> Void = { _, _, _ in }
         var downloadFinished: (String, Bool, String) -> Void = { _, _, _ in }
         var mediaClosed: (String, String) -> Void = { _, _ in }
+        var relayStatus: (String) -> Void = { _ in }
+        var tailnetPeer: (String) -> Void = { _ in }
     }
 
     // A call's frames arrive here, on Net.queue: audio is played straight
@@ -32,10 +34,16 @@ final class Net {
 
     let identity: Identity
     var events = Events()   // set once, before start(); called on the main thread
-    var name = "" { didSet { discovery.name = name } }
+    var name = "" {
+        didSet {
+            discovery.name = name
+            relay.name = name
+        }
+    }
     private(set) var port: UInt16 = 0
 
     private let discovery: Discovery
+    private let relay: RelayClient
     private var listener: NWListener?
     private var addresses: [String: (host: String, port: UInt16)] = [:]
     private var outbound: [String: Outbound] = [:]
@@ -47,8 +55,39 @@ final class Net {
     init(identity: Identity) {
         self.identity = identity
         discovery = Discovery(id: identity.id)
+        relay = RelayClient(id: identity.id)
         discovery.onSeen = { [weak self] id, name, host, port in self?.seen(id, name, host, port) }
-        discovery.onGone = { [weak self] id in self?.gone(id) }
+        discovery.onGone = { [weak self] id in self?.directGone(id) }
+        discovery.onTailnet = { [weak self] host in self?.main { self?.events.tailnetPeer(host) } }
+        relay.onSeen = { [weak self] id, name, host, port in
+            guard let self, !self.discovery.knows(id) else { return }
+            self.seen(id, name, host, port)
+        }
+        relay.onGone = { [weak self] id in
+            guard let self, !self.discovery.knows(id) else { return }
+            self.gone(id)
+        }
+        relay.onStatus = { [weak self] status in self?.main { self?.events.relayStatus(status) } }
+    }
+
+    // How to reach people: the local network, Tailscale, addresses to probe
+    // directly, and a relay. Any or all at once. Call on Net.queue.
+    func configure(lan: Bool, tailscale: Bool, targets: [String], relayInfo: RelayClient.Info?, relayOn: Bool) {
+        discovery.lan = lan
+        discovery.tailscale = tailscale
+        discovery.targets = targets
+        relay.localPort = port
+        relay.configure(relayInfo, on: relayOn)
+    }
+
+    // Someone can be reachable directly and through the relay at once.
+    // Directly wins; the relay takes over when the direct path goes quiet.
+    private func directGone(_ id: String) {
+        if relay.knows(id) {
+            seen(id, relay.nameOf(id), "127.0.0.1", relay.bridgePort(id))
+        } else {
+            gone(id)
+        }
     }
 
     func main(_ work: @escaping () -> Void) { DispatchQueue.main.async(execute: work) }
@@ -138,6 +177,7 @@ final class Net {
             case .ready:
                 self.port = listener.port?.rawValue ?? 0
                 self.discovery.tcpPort = self.port
+                self.relay.localPort = self.port
                 self.discovery.probeNow()
             case .failed:
                 self.listener = nil
@@ -774,7 +814,7 @@ final class MediaOut {
         Net.queue.async { [weak self] in
             guard let self, self.ready, !self.done else { return }
             // At most two pictures in flight: anything more only adds delay.
-            let video = type != 1
+            let video = type == 2   // only pictures can be dropped; sound and input always go
             if video && (self.videoPending >= 2 || self.pending > 12) { return }
             var frame = Data([type])
             withUnsafeBytes(of: UInt32(data.count).bigEndian) { frame.append(contentsOf: $0) }

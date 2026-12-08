@@ -67,6 +67,8 @@ class Net(
         fun downloadFinished(offer: String, ok: Boolean, error: String) {}
         fun mediaFrame(peer: String, call: String, type: Int, data: ByteArray) {}
         fun mediaClosed(peer: String, call: String) {}
+        fun relayStatus(status: String) {}
+        fun tailnetPeer(host: String) {}
     }
 
     class Offer(val peer: String, val entries: List<Entry>, val sources: List<Source>)
@@ -83,7 +85,10 @@ class Net(
     @Volatile var port = 0
         private set
 
-    private val discovery = Discovery(identity.id, exec, ::seen, ::gone, discoveryPort)
+    private val discovery = Discovery(identity.id, exec, ::directSeen, ::directGone, discoveryPort).also {
+        it.onTailnet = { host -> events.tailnetPeer(host) }
+    }
+    private val relay = Relay(identity.id, exec, io, ::relaySeen, ::relayGone) { events.relayStatus(it) }
     private var server: SSLServerSocket? = null
     private val addresses = ConcurrentHashMap<String, Address>()
     private val outbound = HashMap<String, Outbound>()
@@ -101,6 +106,7 @@ class Net(
         if (server?.isClosed != false) listen()
         discovery.name = name
         discovery.tcpPort = port
+        relay.localPort = port
         if (useDiscovery && !discovery.running) discovery.start()
         if (timeouts == null) timeouts = exec.scheduleWithFixedDelay({ checkTimeouts() }, 2, 2, TimeUnit.SECONDS)
     }
@@ -127,6 +133,7 @@ class Net(
     fun setName(name: String) = post {
         this.name = name
         discovery.name = name
+        relay.name = name
         discovery.probeNow()
     }
 
@@ -199,7 +206,34 @@ class Net(
         }
     }
 
+    // How to reach people: the local network, Tailscale, addresses to probe
+    // directly (resolved to IPv4), and a relay. Any or all at once.
+    fun configure(lan: Boolean, tailscale: Boolean, targets: List<String>, relayInfo: Relay.Info?, relayOn: Boolean) = post {
+        discovery.lan = lan
+        discovery.tailscale = tailscale
+        discovery.targets = targets
+        relay.localPort = port
+        relay.configure(relayInfo, relayOn)
+    }
+
     // MARK: People
+
+    // Someone can be reachable directly (local network, Tailscale, a typed-in
+    // address) and through the relay at once. Directly wins; the relay takes
+    // over when the direct path goes quiet, and back again.
+    private fun directSeen(id: String, name: String, host: String, port: Int) = seen(id, name, host, port)
+
+    private fun directGone(id: String) {
+        if (relay.knows(id)) seen(id, relay.nameOf(id), "127.0.0.1", relay.bridgePort(id)) else gone(id)
+    }
+
+    private fun relaySeen(id: String, name: String, host: String, port: Int) {
+        if (!discovery.knows(id)) seen(id, name, host, port)
+    }
+
+    private fun relayGone(id: String) {
+        if (!discovery.knows(id)) gone(id)
+    }
 
     private fun seen(id: String, name: String, host: String, port: Int) {
         val old = addresses[id]

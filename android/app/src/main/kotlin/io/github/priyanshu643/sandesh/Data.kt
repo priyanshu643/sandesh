@@ -74,6 +74,13 @@ data class Settings(
     val name: String = "",
     val background: Boolean = true,   // keep running in the background
     val announced: String? = null,    // the newest version we've told you about
+    // How to reach people; any or all at once.
+    val lan: Boolean = true,
+    val tailscale: Boolean = true,
+    val relayLink: String = "",
+    val relayOn: Boolean = false,
+    val addresses: List<String> = emptyList(),
+    val tailnet: List<String> = emptyList(),  // Tailscale addresses Sandesh was found on, to look again
 )
 
 // Debug builds only: a fixed port, and addresses to reach directly.

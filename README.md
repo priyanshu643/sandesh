@@ -1,7 +1,8 @@
 # Sandesh
 
-Chat, call and send files to people on the same Wi‑Fi. Nothing goes through
-the internet and there's no server or account. Sandesh opens instantly
+Chat, call and send files to people on the same Wi‑Fi, over Tailscale, or
+through a relay you run yourself. There's no account, and nothing depends on
+anyone else's server. Sandesh opens instantly
 because your chats are files on your own disk. It runs on Linux (made for
 Omarchy), on Android and on iPhone, and they all talk to each other.
 
@@ -33,6 +34,12 @@ Omarchy), on Android and on iPhone, and they all talk to each other.
   Delete a message for everyone, or a whole chat for both of you. Copy
   messages. Each chat shows a safety code you can compare to be sure
   nobody is in between.
+- **Reach people your way.** Under **⋮ → Connections**, turn on any mix of:
+  the local network, Tailscale (everyone on your tailnet, wherever they are),
+  a relay server for people on other networks, and addresses typed in by
+  hand. They all work at once; the most direct path wins.
+- **An API for your scripts.** Turn it on in Connections and your own
+  scripts and bots can send and read messages over HTTP on this computer.
 - **Yours on disk.** Everything lives in `~/.local/share/sandesh`, and
   received files go to `~/Downloads/Sandesh`.
 - **Omarchy-native.** Follows the current theme live (colors, light or dark,
@@ -43,8 +50,9 @@ Omarchy), on Android and on iPhone, and they all talk to each other.
   messages, calls and files reach you anytime. Turn that off under **⋮ → Start
   when I log in**; quit with Ctrl+Q, **⋮ → Quit Sandesh**, or `sandesh --quit`.
 - **Tells you about updates.** Twice a day Sandesh asks GitHub whether a newer
-  version is out, and says so once. That's the only thing it ever sends to the
-  internet; set `SANDESH_NO_UPDATE_CHECK=1` to turn it off.
+  version is out, and says so once. Apart from a relay you set up yourself,
+  that's the only thing it ever sends to the internet; set
+  `SANDESH_NO_UPDATE_CHECK=1` to turn it off.
 
 ## Screenshots
 
@@ -54,12 +62,12 @@ Omarchy), on Android and on iPhone, and they all talk to each other.
 
 ### Omarchy / Arch Linux: ready-made package (easiest)
 
-1. Download `sandesh-0.3.0-2-x86_64.pkg.tar.zst` from the
+1. Download `sandesh-0.4.0-1-x86_64.pkg.tar.zst` from the
    [latest release](https://github.com/priyanshu643/sandesh/releases/latest).
 2. Install it from the folder you downloaded it to:
 
    ```sh
-   sudo pacman -U sandesh-0.3.0-2-x86_64.pkg.tar.zst
+   sudo pacman -U sandesh-0.4.0-1-x86_64.pkg.tar.zst
    ```
 
 3. Open **Sandesh** from the app launcher (`Super + Space` on Omarchy) and
@@ -95,12 +103,12 @@ sudo make install
 
 1. Install Flatpak if you don't have it (`sudo pacman -S flatpak` on Arch,
    or see [flatpak.org/setup](https://flatpak.org/setup/)).
-2. Download `sandesh-0.3.0-x86_64.flatpak` from the
+2. Download `sandesh-0.4.0-x86_64.flatpak` from the
    [latest release](https://github.com/priyanshu643/sandesh/releases/latest).
 3. Install and open it:
 
    ```sh
-   flatpak install --user sandesh-0.3.0-x86_64.flatpak
+   flatpak install --user sandesh-0.4.0-x86_64.flatpak
    flatpak run io.github.priyanshu643.Sandesh
    ```
 
@@ -135,16 +143,23 @@ again to reinstall it; your chats stay. Received files are in **Files → On My
 iPhone → Sandesh**. To get messages and calls while Sandesh is in the
 background, leave **Keep running in the background** on in Account.
 
-On iPhone you can watch anyone who goes live, and block, delete and copy
-like on Linux. Apple doesn't let apps share or control an iPhone's screen,
-so going live and remote help start from Linux.
+On iPhone you can watch anyone who goes live, see or control a Linux
+friend's screen after they allow it, use Tailscale or a relay under Account →
+Connections, and block, delete and copy like on Linux. Apple doesn't let
+apps share or control an iPhone's own screen, so going live and remote help
+start from Linux.
 
 ### Android
 
 The Android app is in [`android/`](android) (Kotlin and Jetpack Compose,
-Android 11 or newer). It isn't on the Play Store yet. To build it, open the
-`android` folder in Android Studio and press Run with your phone plugged in
-(USB debugging on), or from a terminal:
+Android 11 or newer). It isn't on the Play Store yet. Download
+`sandesh-0.4.0.apk` from the
+[latest release](https://github.com/priyanshu643/sandesh/releases/latest) on
+the phone and open it to install (allow installing from your browser when
+Android asks). Sandesh tells you when a newer one is out.
+
+To build it yourself, open the `android` folder in Android Studio and press
+Run with your phone plugged in (USB debugging on), or from a terminal:
 
 ```sh
 cd android
@@ -161,8 +176,9 @@ and files arrive while the phone is locked; if Android still pauses it, tap
 
 On Android you can chat, make groups, send files and folders, make voice and
 video calls, watch anyone who goes live, and see or control a Linux
-friend's screen after they press Allow. Going live and sharing the phone's
-own screen or terminal aren't there yet.
+friend's screen after they press Allow. Account → Connections has the same
+local network, Tailscale, relay and address options as Linux. Going live and
+sharing the phone's own screen or terminal aren't there yet.
 
 ### Flathub
 
@@ -228,13 +244,78 @@ loopback, where the network isn't the limit, Sandesh moves about 330 MB/s
 `cat /sys/class/net/<cable>/speed` shows a cable's. With both a cable and
 Wi‑Fi connected, Sandesh uses the cable.
 
+## Connections: local network, Tailscale, relay, addresses
+
+Open **⋮ → Connections** on Linux, or **Account → Connections** on a phone.
+Each way can be on or off, and any mix works at the same time. When someone
+is reachable two ways (say Wi‑Fi and the relay), Sandesh uses the most
+direct one and switches over by itself when it goes away. Whichever way it
+goes, messages, calls and files are encrypted end to end between your two
+devices.
+
+- **Local network** (on by default): people on the same Wi‑Fi, cable or
+  hotspot appear on their own.
+- **Tailscale** (on by default): on Linux, Sandesh asks `tailscale status`
+  who is on your tailnet and looks for Sandesh on each of them, wherever they
+  are. Phones can't list the tailnet, but once a Linux computer finds a phone
+  it remembers it; to reach another phone, add its 100.x address under
+  Addresses. Turn on Tailscale on every device first.
+- **Relay server**: for people on different networks without Tailscale. Run
+  the relay on any machine everyone can reach (a small VPS is plenty; it only
+  passes encrypted bytes along):
+
+  ```sh
+  sandesh-relay --host relay.example.com      # port 53400 by default
+  ```
+
+  It prints a `sandesh://relay?…` link; paste that link on each device. The
+  link holds the relay's key, so share it only with people you want there.
+  The relay comes with the Linux package (`/usr/bin/sandesh-relay`), and it's
+  one Python file with no dependencies besides `openssl`, so you can copy
+  [`relay/sandesh-relay`](relay/sandesh-relay) to any server. To keep it
+  running, a systemd service like this works:
+
+  ```ini
+  # /etc/systemd/system/sandesh-relay.service
+  [Service]
+  ExecStart=/usr/bin/sandesh-relay --host relay.example.com
+  User=sandesh-relay
+  Restart=always
+  [Install]
+  WantedBy=multi-user.target
+  ```
+
+  Open TCP port 53400 on that server. The relay sees who is online (ids and
+  names) and when people connect, but never what they send.
+- **Addresses**: computers and phones to look for directly, by address or
+  name: another subnet, a VPN, or a Tailscale device such as `laptop` or
+  `100.101.102.103`.
+
+## API for scripts (Linux)
+
+Turn on **API for scripts** in Connections. Sandesh then answers on
+`http://127.0.0.1:53380`, only to programs on this computer, and only with
+the token shown there (also in `~/.local/share/sandesh/api-token`).
+
+```sh
+T=$(cat ~/.local/share/sandesh/api-token)
+curl -H "Authorization: Bearer $T" http://127.0.0.1:53380/v1/peers
+curl -H "Authorization: Bearer $T" -d '{"to":"Lavi","text":"build finished ✅"}' http://127.0.0.1:53380/v1/send
+curl -H "Authorization: Bearer $T" -d '{"to":"Lavi","paths":["/home/me/report.pdf"]}' http://127.0.0.1:53380/v1/files
+curl -H "Authorization: Bearer $T" "http://127.0.0.1:53380/v1/messages?chat=Lavi&limit=20"
+curl -N -H "Authorization: Bearer $T" http://127.0.0.1:53380/v1/events   # new messages as they arrive
+```
+
+`to` and `chat` take a person's or group's name or id. `/v1/events` is a
+Server-Sent Events stream: one `data: {…}` line per incoming message.
+
 ## If you can't see each other
 
 Some college and office networks turn on *client isolation*, which stops
 devices on the Wi‑Fi from talking to each other at all. No local app can get
 around that. If Sandesh shows nobody while you're both on the same network,
 try a phone hotspot or a home router to confirm. If it works there, the
-network is isolating clients.
+network is isolating clients. Tailscale or a relay gets around it.
 
 ## How it works
 

@@ -160,7 +160,7 @@ private fun PeerRow(model: AppModel, peer: Peer, modifier: Modifier = Modifier) 
                     peer.blocked -> "Blocked"
                     peer.lastText.isNotEmpty() -> peer.lastText
                     peer.isGroup -> model.memberNames(peer.id)
-                    online -> "Nearby · say hello"
+                    online -> "Online · say hello"
                     else -> "Not around right now"
                 }
                 Text(

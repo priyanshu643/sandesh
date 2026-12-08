@@ -5,7 +5,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>Sandesh</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.3.0</string>
+	<string>0.4.0</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Sandesh finds friends on the same Wi-Fi and sends them messages and files directly.</string>
 	<key>NSCameraUsageDescription</key>

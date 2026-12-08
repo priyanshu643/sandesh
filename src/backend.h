@@ -2,6 +2,7 @@
 
 #include <QHash>
 #include <QHostAddress>
+#include <QJsonArray>
 #include <QObject>
 #include <QTimer>
 #include <QUrl>
@@ -17,6 +18,9 @@ class Live;
 class QLocalSocket;
 class Remote;
 class Discovery;
+class Connections;
+class RelayClient;
+class Api;
 class FilePicker;
 class Notifier;
 
@@ -46,6 +50,7 @@ class Backend : public QObject {
     Q_PROPERTY(QObject *call READ call CONSTANT)
     Q_PROPERTY(QObject *live READ live CONSTANT)
     Q_PROPERTY(QObject *remote READ remote CONSTANT)
+    Q_PROPERTY(QObject *connections READ connectionsObject CONSTANT)
 
 public:
     struct Options {
@@ -85,6 +90,14 @@ public:
     QObject *live() const;
     Live *liveObject() const { return m_live; }
     QObject *remote() const;
+    QObject *connectionsObject() const;
+
+    // For the local API (api.h).
+    QJsonArray apiPeers() const;
+    QString apiChat(const QString &nameOrId) const;
+    QJsonArray apiMessages(const QString &chat, int limit);
+    QString apiSend(const QString &chat, const QString &text, QString *id);
+    QString apiSendFiles(const QString &chat, const QStringList &paths);
     Remote *remoteObject() const { return m_remote; }
     void attachTerminal(const QString &id, QLocalSocket *socket);
     // A newer Sandesh is out: say so once, through Omarchy's notifications.
@@ -104,6 +117,8 @@ public:
     Q_INVOKABLE void selectIndex(int index);
     Q_INVOKABLE void selectRelative(int delta);
     Q_INVOKABLE void sendText(const QString &text);
+    QString sendTextTo(const QString &chat, const QString &text, QString *id = nullptr);
+    void sendPathsTo(const QString &chat, const QStringList &paths);
     Q_INVOKABLE void sendUrls(const QList<QUrl> &urls);
     void sendPaths(const QStringList &paths);
     Q_INVOKABLE void pickFiles();
@@ -196,6 +211,14 @@ private:
     OfferRegistry m_registry;
     Link *m_link = nullptr;
     Discovery *m_discovery = nullptr;
+    Connections *m_connections = nullptr;
+    RelayClient *m_relay = nullptr;
+    Api *m_api = nullptr;
+    void applyConnections();
+    void directSeen(const QString &peer, const QString &name, const QHostAddress &address, quint16 port);
+    void directGone(const QString &peer);
+    void relaySeen(const QString &peer, const QString &name, const QHostAddress &address, quint16 port);
+    void relayGone(const QString &peer);
     Notifier *m_notifier = nullptr;
     Call *m_call = nullptr;
     Live *m_live = nullptr;

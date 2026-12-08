@@ -206,6 +206,11 @@ private fun Home(model: AppModel, activity: MainActivity) {
             }
         }
         ChatHost(model, activity)
+        AnimatedVisibility(
+            visible = ui.connectionsOpen,
+            enter = slideInHorizontally(bouncy()) { it } + fadeIn(tween(150)),
+            exit = slideOutHorizontally(tween(260)) { it } + fadeOut(tween(260)),
+        ) { ConnectionsScreen(model) }
     }
 }
 

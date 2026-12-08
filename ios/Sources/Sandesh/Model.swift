@@ -33,6 +33,9 @@ final class UIState {
     var showingCode: String?
     var miniOffset = CGSize.zero
     var miniDrag = CGSize.zero
+    var relayDraft = ""
+    var addressDraft = ""
+    var connectionsProblem: String?
 }
 
 // A person, or a group (with its members, and when the list last changed so
@@ -124,6 +127,13 @@ struct Settings: Codable {
     var name = ""
     var background: Bool? = nil   // keep running in the background (on unless turned off)
     var announced: String? = nil  // the newest version we've told you about
+    // How to reach people; any or all at once. Optional so older files still load.
+    var lan: Bool? = nil
+    var tailscale: Bool? = nil
+    var relayLink: String? = nil
+    var relayOn: Bool? = nil
+    var addresses: [String]? = nil
+    var tailnet: [String]? = nil   // Tailscale addresses Sandesh was found on, to look again
 }
 
 @MainActor
@@ -145,6 +155,15 @@ final class AppModel {
     var keepAwake = true
     var update: (version: String, url: String)?
     var active = true
+    // Connections
+    var lanOn = true
+    var tailscaleOn = true
+    var relayLink = ""
+    var relayOn = false
+    var addresses: [String] = []
+    var tailnet: [String] = []
+    var relayStatus = ""
+    let remote = RemoteManager()
 
     @ObservationIgnored let store = Store()
     @ObservationIgnored private var net: Net?
@@ -184,6 +203,12 @@ final class AppModel {
         }
         myName = settings.name
         keepAwake = settings.background ?? true
+        lanOn = settings.lan ?? true
+        tailscaleOn = settings.tailscale ?? true
+        relayLink = settings.relayLink ?? ""
+        relayOn = settings.relayOn ?? false
+        addresses = settings.addresses ?? []
+        tailnet = settings.tailnet ?? []
         for peer in store.read([Peer].self, "peers.json") ?? [] { peers[peer.id] = peer }
         transfers = store.read([Transfer].self, "transfers.json") ?? []
         // Offers from this phone can't be served after a restart (the picked
@@ -203,9 +228,11 @@ final class AppModel {
             net.name = myName
             let call = self.call
             let live = self.live
+            let remote = self.remote
             net.mediaFrame = { peer, id, type, data in
                 call.frame(peer, id, type, data)
                 live.frame(peer, id, type, data)
+                remote.frame(peer, id, type, data)
             }
             self.net = net
         } catch {
@@ -213,6 +240,7 @@ final class AppModel {
         }
         setUpCalls()
         setUpLive()
+        setUpRemote()
         Notifier.shared.onOpen = { [weak self] chat in MainActor.assumeIsolated { self?.show(chat) } }
         Notifier.shared.shouldShowInForeground = { [weak self] chat in
             MainActor.assumeIsolated { self.map { !$0.active || $0.current != chat } ?? true }
@@ -228,8 +256,103 @@ final class AppModel {
         active = true
         keeper.stop()
         if let net { Net.queue.async { net.start() } }
+        applyConnections()
         if let current { Notifier.shared.clear(chat: current) }
         checkForUpdate()
+    }
+
+    // MARK: Connections
+
+    func setLan(_ on: Bool) { lanOn = on; settings.lan = on; connectionsChanged() }
+    func setTailscale(_ on: Bool) { tailscaleOn = on; settings.tailscale = on; connectionsChanged() }
+
+    func setRelayOn(_ on: Bool) {
+        guard !on || RelayClient.Info.parse(relayLink) != nil else { return }
+        relayOn = on
+        settings.relayOn = on
+        connectionsChanged()
+    }
+
+    // An error to show, or nil when it worked.
+    func setRelayLink(_ raw: String) -> String? {
+        let link = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if link.isEmpty {
+            relayLink = ""
+            relayOn = false
+        } else {
+            guard RelayClient.Info.parse(link) != nil else {
+                return "That isn't a relay link. It starts with sandesh://relay? and comes from the relay when it starts."
+            }
+            relayLink = link
+            relayOn = true
+        }
+        settings.relayLink = relayLink
+        settings.relayOn = relayOn
+        connectionsChanged()
+        return nil
+    }
+
+    func addAddress(_ raw: String) -> String? {
+        let address = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !address.isEmpty, !address.contains(" "), address.count <= 253 else {
+            return "Type an address like 192.168.1.20, 100.101.102.103, or a Tailscale name like laptop"
+        }
+        if !addresses.contains(where: { $0.caseInsensitiveCompare(address) == .orderedSame }) {
+            addresses.append(address)
+            settings.addresses = addresses
+            connectionsChanged()
+        }
+        return nil
+    }
+
+    func removeAddress(_ address: String) {
+        addresses.removeAll { $0 == address }
+        settings.addresses = addresses
+        connectionsChanged()
+    }
+
+    private func connectionsChanged() {
+        saveSettings()
+        applyConnections()
+    }
+
+    // Typed-in names are looked up off the main thread, then everything goes
+    // to the network side.
+    func applyConnections() {
+        guard let net else { return }
+        let lan = lanOn, tailscale = tailscaleOn, names = addresses, known = tailnet
+        let relay = RelayClient.Info.parse(relayLink), useRelay = relayOn
+        DispatchQueue.global(qos: .utility).async {
+            var targets = names.flatMap(Self.resolve)
+            if tailscale { targets += known }
+            var seen = Set<String>()
+            targets = targets.filter { seen.insert($0).inserted }
+            Net.queue.async { net.configure(lan: lan, tailscale: tailscale, targets: targets, relayInfo: relay, relayOn: useRelay) }
+        }
+    }
+
+    nonisolated static func resolve(_ name: String) -> [String] {
+        var hints = addrinfo(ai_flags: 0, ai_family: AF_INET, ai_socktype: SOCK_DGRAM, ai_protocol: 0,
+                             ai_addrlen: 0, ai_canonname: nil, ai_addr: nil, ai_next: nil)
+        var list: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(name, nil, &hints, &list) == 0 else { return [] }
+        defer { freeaddrinfo(list) }
+        var found: [String] = []
+        var cursor = list
+        while let entry = cursor?.pointee {
+            if let address = entry.ai_addr, address.pointee.sa_family == sa_family_t(AF_INET) {
+                let ip = address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { UInt32(bigEndian: $0.pointee.sin_addr.s_addr) }
+                found.append(Discovery.string(ip))
+            }
+            cursor = entry.ai_next
+        }
+        return found
+    }
+
+    private func setUpRemote() {
+        remote.send = call.send
+        remote.nameOf = { [weak self] peer in self?.peers[peer]?.name ?? "Someone" }
+        remote.open = call.open
     }
 
     // Leaving the app: keep listening if allowed (so messages, files and
@@ -310,6 +433,16 @@ final class AppModel {
             MainActor.assumeIsolated {
                 self?.call.mediaClosed(peer, call)
                 self?.live.mediaClosed(peer, call)
+                self?.remote.mediaClosed(peer, call)
+            }
+        }
+        events.relayStatus = { [weak self] status in MainActor.assumeIsolated { self?.relayStatus = status } }
+        events.tailnetPeer = { [weak self] host in
+            MainActor.assumeIsolated {
+                guard let self, !self.tailnet.contains(host) else { return }
+                self.tailnet = Array(([host] + self.tailnet).prefix(32))
+                self.settings.tailnet = self.tailnet
+                self.connectionsChanged()
             }
         }
         return events
@@ -370,6 +503,7 @@ final class AppModel {
         online.remove(id)
         call.peerGone(id)
         live.peerGone(id)
+        remote.peerGone(id)
     }
 
     func isOnline(_ chat: String) -> Bool {
@@ -405,6 +539,10 @@ final class AppModel {
             peers[peer]?.unread = 0
             record(peer, Message(id: UUID().uuidString.lowercased(), out: false, text: "deleted this chat", ts: nowMs(),
                                  status: "received", from: peer, kind: "note"))
+            return
+        }
+        if type.hasPrefix("remote") {
+            remote.signal(peer, envelope)
             return
         }
         if type.hasPrefix("live") {

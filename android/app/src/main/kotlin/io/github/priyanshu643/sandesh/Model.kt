@@ -19,6 +19,7 @@ import io.github.priyanshu643.sandesh.core.Format
 import io.github.priyanshu643.sandesh.core.Identity
 import io.github.priyanshu643.sandesh.core.Member
 import io.github.priyanshu643.sandesh.core.Net
+import io.github.priyanshu643.sandesh.core.Relay
 import io.github.priyanshu643.sandesh.core.Source
 import io.github.priyanshu643.sandesh.core.Wire
 import io.github.priyanshu643.sandesh.core.arr
@@ -42,6 +43,7 @@ class UiState {
     var deletingChat by mutableStateOf<String?>(null)
     var showingCode by mutableStateOf<String?>(null)
     var attachOpen by mutableStateOf(false)
+    var connectionsOpen by mutableStateOf(false)
     // Files shared to Sandesh from another app, waiting for a person to send them to.
     val sharing = mutableStateListOf<Uri>()
 }
@@ -74,10 +76,13 @@ class AppModel(private val context: Context) {
         private set
     var preparing by mutableStateOf(false)
         private set
+    var settings by mutableStateOf(Settings())
+        private set
+    var relayStatus by mutableStateOf("")
+        private set
 
     var net: Net? = null
         private set
-    private var settings = Settings()
     val main = Handler(Looper.getMainLooper())
     private val attempts = HashMap<String, Int>()
     private val userStop = HashMap<String, String>()
@@ -136,6 +141,12 @@ class AppModel(private val context: Context) {
                 main.postDelayed(this, 3000)
             }
         }, 3000)
+        main.postDelayed(object : Runnable {
+            override fun run() {
+                applyConnections()
+                main.postDelayed(this, 60_000)
+            }
+        }, 60_000)
     }
 
     // MARK: Lifecycle
@@ -164,6 +175,7 @@ class AppModel(private val context: Context) {
         if (myName.isEmpty()) return
         quietly { multicast.acquire() }
         net?.start()
+        applyConnections()
         if (BuildConfig.DEBUG) {
             store.read(Debug.serializer(), "debug.json")?.introduce?.forEach { address ->
                 val host = address.substringBeforeLast(':')
@@ -256,6 +268,85 @@ class AppModel(private val context: Context) {
                 remote.mediaClosed(peer, call)
             }
         }
+        override fun relayStatus(status: String) { main.post { this@AppModel.relayStatus = status } }
+        override fun tailnetPeer(host: String) {
+            main.post {
+                if (host !in settings.tailnet) {
+                    settings = settings.copy(tailnet = (listOf(host) + settings.tailnet).take(32))
+                    saveSettings()
+                    applyConnections()
+                }
+            }
+        }
+    }
+
+    // MARK: Connections
+
+    fun setLan(on: Boolean) = changeConnections { it.copy(lan = on) }
+    fun setTailscale(on: Boolean) = changeConnections { it.copy(tailscale = on) }
+    fun setRelayOn(on: Boolean) {
+        if (on && Relay.Info.parse(settings.relayLink) == null) return
+        changeConnections { it.copy(relayOn = on) }
+    }
+
+    // An error to show, or null when it worked.
+    fun setRelayLink(raw: String): String? {
+        val link = raw.trim()
+        if (link.isEmpty()) {
+            changeConnections { it.copy(relayLink = "", relayOn = false) }
+            return null
+        }
+        if (Relay.Info.parse(link) == null) return "That isn't a relay link. It starts with sandesh://relay? and comes from the relay when it starts."
+        changeConnections { it.copy(relayLink = link, relayOn = true) }
+        return null
+    }
+
+    fun addAddress(raw: String): String? {
+        val address = raw.trim()
+        if (address.isEmpty() || address.contains(' ') || address.length > 253) {
+            return "Type an address like 192.168.1.20, 100.101.102.103, or a Tailscale name like laptop"
+        }
+        if (settings.addresses.any { it.equals(address, ignoreCase = true) }) return null
+        changeConnections { it.copy(addresses = it.addresses + address) }
+        return null
+    }
+
+    fun removeAddress(address: String) = changeConnections { it.copy(addresses = it.addresses - address) }
+
+    private fun changeConnections(change: (Settings) -> Settings) {
+        settings = change(settings)
+        saveSettings()
+        applyConnections()
+    }
+
+    private var resolving = false
+    private var resolveAgain = false
+
+    // Typed-in names are looked up off the main thread, then everything goes
+    // to the network side. Runs again every minute, since names can move.
+    fun applyConnections() {
+        val net = net ?: return
+        val s = settings
+        if (resolving) {
+            resolveAgain = true
+            return
+        }
+        resolving = true
+        Thread {
+            val resolved = s.addresses.flatMap { address ->
+                runCatching { java.net.InetAddress.getAllByName(address).filterIsInstance<java.net.Inet4Address>().map { it.hostAddress!! } }
+                    .getOrDefault(emptyList())
+            }
+            val targets = (resolved + if (s.tailscale) s.tailnet else emptyList()).distinct()
+            main.post {
+                resolving = false
+                net.configure(s.lan, s.tailscale, targets, Relay.Info.parse(s.relayLink), s.relayOn)
+                if (resolveAgain) {
+                    resolveAgain = false
+                    applyConnections()
+                }
+            }
+        }.start()
     }
 
     // For calls, streams and remote screens: send if they're around.

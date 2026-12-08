@@ -35,6 +35,8 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Notifications
@@ -253,7 +255,7 @@ fun AccountScreen(model: AppModel, activity: MainActivity) {
                 }
             }
             Text(
-                "People on your Wi-Fi see this name",
+                "People see this name",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -270,6 +272,33 @@ fun AccountScreen(model: AppModel, activity: MainActivity) {
             Spacer(Modifier.height(12.dp))
         }
 
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            onClick = { model.ui.connectionsOpen = true },
+        ) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Hub, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Connections", style = MaterialTheme.typography.titleSmall)
+                    val s = model.settings
+                    val ways = buildList {
+                        if (s.lan) add("Local network")
+                        if (s.tailscale) add("Tailscale")
+                        if (s.relayOn) add("Relay")
+                        if (s.addresses.isNotEmpty()) add("${s.addresses.size} " + if (s.addresses.size == 1) "address" else "addresses")
+                    }
+                    Text(
+                        if (ways.isEmpty()) "Nothing is on, so nobody can reach you" else ways.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
         Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -339,7 +368,7 @@ fun AccountScreen(model: AppModel, activity: MainActivity) {
         }
         Spacer(Modifier.height(16.dp))
         Text(
-            "Sandesh talks only to devices on your network, encrypted end to end. It asks GitHub twice a day whether there's a newer version, and nothing else goes to the internet.",
+            "Sandesh talks to people directly, or through your own relay if you set one up, always encrypted end to end. It also asks GitHub twice a day whether there's a newer version.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

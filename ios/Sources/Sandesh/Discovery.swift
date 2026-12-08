@@ -15,6 +15,16 @@ final class Discovery {
 
     var name = ""
     var tcpPort: UInt16 = 0
+    // Which ways to find people: probes on the local network, Tailscale's
+    // 100.64.0.0/10, and addresses to probe directly every two seconds.
+    // Anything heard from a way that's off is ignored, unless it comes
+    // from one of the direct addresses.
+    var lan = true
+    var tailscale = true
+    var targets: [String] = []
+    var onTailnet: ((String) -> Void)?
+
+    func knows(_ peer: String) -> Bool { sightings[peer] != nil }
     private let id: String
     private var socket: Int32 = -1
     private var reader: DispatchSourceRead?
@@ -63,6 +73,7 @@ final class Discovery {
         if sayBye, socket >= 0 {
             let bye = packet("bye")
             for sighting in sightings.values { send(bye, to: sighting.host) }
+            for target in targets { send(bye, to: target) }
         }
         timer?.cancel()
         timer = nil
@@ -83,7 +94,7 @@ final class Discovery {
         guard socket >= 0, !name.isEmpty, tcpPort != 0 else { return }
         let data = packet("probe")
         var sent = Set<UInt32>()
-        for network in Self.networks() {
+        for network in lan ? Self.networks() : [] {
             // A /24 is 254 tiny packets. Bigger networks get the /24 around
             // this phone's own address, which is where people almost always are.
             var mask = network.mask
@@ -97,7 +108,9 @@ final class Discovery {
                 host &+= 1
             }
         }
-        for sighting in sightings.values { send(data, to: sighting.host) }
+        var asked = Set<String>()
+        for sighting in sightings.values where asked.insert(sighting.host).inserted { send(data, to: sighting.host) }
+        for target in targets where asked.insert(target).inserted { send(data, to: target) }
     }
 
     private func read() {
@@ -119,6 +132,7 @@ final class Discovery {
     private func handle(_ data: Data, from host: String) {
         guard let object = Wire.decode(data), object["app"] as? String == "sandesh",
               let peer = object["id"] as? String, peer != id, Wire.isPeerId(peer) else { return }
+        if !targets.contains(host) && !(Self.isTailnet(host) ? tailscale : lan) { return }
         let type = object["t"] as? String ?? ""
         if type == "bye" {
             if sightings.removeValue(forKey: peer) != nil { onGone?(peer) }
@@ -129,8 +143,16 @@ final class Discovery {
         guard !name.isEmpty, let port = object["port"] as? Int, port > 0, port <= 65535 else { return }
         let now = ProcessInfo.processInfo.systemUptime
         let old = sightings[peer]
+        // Heard over two paths (Wi-Fi and Tailscale)? Stick to the local
+        // network, and only switch when the current path goes quiet.
+        if let old, old.host != host {
+            let better = Self.isTailnet(old.host) && !Self.isTailnet(host)
+            let stale = now - old.last > 5
+            if !better && !stale { return }
+        }
         sightings[peer] = (name, host, UInt16(port), now)
         if old == nil || old!.name != name || old!.host != host || old!.port != UInt16(port) {
+            if Self.isTailnet(host) { onTailnet?(host) }
             onSeen?(peer, name, host, UInt16(port))
         }
     }
@@ -185,6 +207,11 @@ final class Discovery {
             result.append((ip, mask))
         }
         return result
+    }
+
+    static func isTailnet(_ host: String) -> Bool {
+        let parts = host.split(separator: ".").compactMap { Int($0) }
+        return parts.count == 4 && parts[0] == 100 && (64...127).contains(parts[1])
     }
 
     static func string(_ ip: UInt32) -> String {

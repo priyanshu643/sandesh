@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""Sandesh relay: lets Sandesh apps on different networks reach each other.
+
+Run it on any machine everyone can reach (a VPS, or a home server with a
+forwarded port). It prints a link; paste that link into Sandesh under
+Connections -> Relay on every device that should use it.
+
+The relay never sees messages, calls or files: each app still makes its own
+end-to-end TLS connection to the other, and the relay only passes those
+encrypted bytes along. It does see who is online (their ids and names) and
+when they connect to each other.
+
+Protocol, over TLS, one JSON object per line until a connection is paired:
+  register  {"t":"register","v":1,"key":K,"id":ID,"name":NAME}
+            <- {"t":"peers","peers":[{"id","name"}]}, then {"t":"online"},
+               {"t":"offline"}, {"t":"incoming","session","from"}, {"t":"pong"}
+  connect   {"t":"connect","v":1,"key":K,"from":ID,"to":ID,"session":S}
+  accept    {"t":"accept","v":1,"key":K,"session":S}
+            <- {"t":"ok"}, then raw bytes both ways
+Anything wrong gets {"t":"error","why":...} and the connection is closed.
+"""
+
+import argparse
+import asyncio
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import ssl
+import subprocess
+import sys
+import urllib.parse
+
+PEER_ID = re.compile(r"^[0-9a-f]{64}$")
+MAX_LINE = 8 * 1024
+PAIR_TIMEOUT = 20
+IDLE_TIMEOUT = 75
+MAX_PER_ROOM = 256
+MAX_PENDING = 64
+
+
+def log(*parts):
+    print(*parts, flush=True)
+
+
+class Member:
+    def __init__(self, ident, name, writer):
+        self.id = ident
+        self.name = name
+        self.writer = writer
+
+    def send(self, obj):
+        try:
+            self.writer.write((json.dumps(obj, separators=(",", ":")) + "\n").encode())
+        except Exception:
+            pass
+
+
+class Relay:
+    def __init__(self, keys):
+        self.keys = keys
+        self.rooms = {}      # key -> {id: Member}
+        self.pending = {}    # session -> (key, caller reader, caller writer, future)
+
+    def known_key(self, key):
+        return isinstance(key, str) and any(hmac.compare_digest(key, k) for k in self.keys)
+
+    async def handle(self, reader, writer):
+        peer = writer.get_extra_info("peername")
+        try:
+            line = await asyncio.wait_for(reader.readline(), 15)
+            if not line or len(line) > MAX_LINE:
+                return await self.close(writer)
+            try:
+                hello = json.loads(line)
+            except ValueError:
+                return await self.fail(writer, "bad")
+            if not isinstance(hello, dict) or not self.known_key(hello.get("key")):
+                return await self.fail(writer, "key")
+            kind = hello.get("t")
+            if kind == "register":
+                await self.register(hello, reader, writer)
+            elif kind == "connect":
+                await self.connect(hello, reader, writer)
+            elif kind == "accept":
+                await self.accept(hello, reader, writer)
+            else:
+                await self.fail(writer, "bad")
+        except (asyncio.TimeoutError, ConnectionError, ssl.SSLError, OSError):
+            await self.close(writer)
+        except Exception as error:  # keep the relay up whatever one client does
+            log("error from", peer, repr(error))
+            await self.close(writer)
+
+    async def fail(self, writer, why):
+        try:
+            writer.write((json.dumps({"t": "error", "why": why}) + "\n").encode())
+            await writer.drain()
+        except Exception:
+            pass
+        await self.close(writer)
+
+    async def close(self, writer):
+        try:
+            writer.close()
+            await writer.wait_closed()
+        except Exception:
+            pass
+
+    async def register(self, hello, reader, writer):
+        key = hello["key"]
+        ident = hello.get("id")
+        name = str(hello.get("name", ""))[:64]
+        if not isinstance(ident, str) or not PEER_ID.match(ident):
+            return await self.fail(writer, "bad")
+        room = self.rooms.setdefault(key, {})
+        if ident not in room and len(room) >= MAX_PER_ROOM:
+            return await self.fail(writer, "full")
+        old = room.get(ident)
+        member = Member(ident, name, writer)
+        room[ident] = member
+        if old is not None:
+            await self.close(old.writer)
+        member.send({"t": "peers", "peers": [{"id": m.id, "name": m.name} for m in room.values() if m.id != ident]})
+        for other in room.values():
+            if other.id != ident:
+                other.send({"t": "online", "id": ident, "name": name})
+        log("online", ident[:8], name, "in room", key[:4] + "…", f"({len(room)} here)")
+        try:
+            while True:
+                line = await asyncio.wait_for(reader.readline(), IDLE_TIMEOUT)
+                if not line or len(line) > MAX_LINE:
+                    break
+                try:
+                    message = json.loads(line)
+                except ValueError:
+                    break
+                if isinstance(message, dict) and message.get("t") == "ping":
+                    member.send({"t": "pong"})
+                elif isinstance(message, dict) and message.get("t") == "name":
+                    member.name = str(message.get("name", ""))[:64]
+                    for other in room.values():
+                        if other.id != ident:
+                            other.send({"t": "online", "id": ident, "name": member.name})
+        finally:
+            if room.get(ident) is member:
+                del room[ident]
+                for other in room.values():
+                    other.send({"t": "offline", "id": ident})
+                log("offline", ident[:8], name)
+            if not room:
+                self.rooms.pop(key, None)
+            await self.close(writer)
+
+    async def connect(self, hello, reader, writer):
+        key = hello["key"]
+        session = hello.get("session")
+        target = self.rooms.get(key, {}).get(hello.get("to"))
+        if not isinstance(session, str) or not 0 < len(session) <= 64 or session in self.pending:
+            return await self.fail(writer, "bad")
+        if target is None:
+            return await self.fail(writer, "offline")
+        if len(self.pending) >= MAX_PENDING:
+            return await self.fail(writer, "busy")
+        future = asyncio.get_running_loop().create_future()
+        self.pending[session] = (key, future)
+        target.send({"t": "incoming", "session": session, "from": str(hello.get("from", ""))[:64]})
+        try:
+            other_reader, other_writer = await asyncio.wait_for(future, PAIR_TIMEOUT)
+        except asyncio.TimeoutError:
+            return await self.fail(writer, "timeout")
+        finally:
+            self.pending.pop(session, None)
+        ok = (json.dumps({"t": "ok"}) + "\n").encode()
+        writer.write(ok)
+        other_writer.write(ok)
+        await asyncio.gather(self.pipe(reader, other_writer), self.pipe(other_reader, writer))
+
+    async def accept(self, hello, reader, writer):
+        entry = self.pending.get(hello.get("session"))
+        if entry is None or not hmac.compare_digest(entry[0], hello["key"]) or entry[1].done():
+            return await self.fail(writer, "gone")
+        # The connect side pipes both ways from here on.
+        entry[1].set_result((reader, writer))
+
+    async def pipe(self, reader, writer):
+        try:
+            while True:
+                data = await reader.read(1 << 16)
+                if not data:
+                    break
+                writer.write(data)
+                await writer.drain()
+        except Exception:
+            pass
+        await self.close(writer)
+
+
+def ensure_identity(folder):
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    cert = os.path.join(folder, "cert.pem")
+    key = os.path.join(folder, "key.pem")
+    keys = os.path.join(folder, "keys.txt")
+    if not (os.path.exists(cert) and os.path.exists(key)):
+        subprocess.run(
+            ["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
+             "-nodes", "-keyout", key, "-out", cert, "-days", "36500", "-subj", "/CN=sandesh-relay"],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        os.chmod(key, 0o600)
+    if not os.path.exists(keys):
+        with open(keys, "w") as f:
+            f.write(secrets.token_urlsafe(18) + "\n")
+        os.chmod(keys, 0o600)
+    with open(keys) as f:
+        room_keys = [line.strip() for line in f if line.strip() and not line.startswith("#")]
+    with open(cert) as f:
+        pin = hashlib.sha256(ssl.PEM_cert_to_DER_cert(f.read())).hexdigest()
+    return cert, key, room_keys, pin
+
+
+def link(host, port, key, pin):
+    query = urllib.parse.urlencode({"host": host, "port": port, "key": key, "pin": pin})
+    return "sandesh://relay?" + query
+
+
+async def main():
+    parser = argparse.ArgumentParser(description="Relay for Sandesh apps on different networks.")
+    parser.add_argument("--port", type=int, default=53400, help="TCP port to listen on (default 53400)")
+    parser.add_argument("--host", default="", help="the name or address devices use to reach this machine")
+    parser.add_argument("--data", default=os.path.join(os.path.expanduser("~"), ".local/share/sandesh-relay"),
+                        help="where the relay keeps its certificate and keys")
+    args = parser.parse_args()
+
+    cert, key, keys, pin = ensure_identity(args.data)
+    if not keys:
+        sys.exit("No keys in " + os.path.join(args.data, "keys.txt"))
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(cert, key)
+    relay = Relay(keys)
+    server = await asyncio.start_server(relay.handle, port=args.port, ssl=context, limit=MAX_LINE * 2)
+    host = args.host or "YOUR-SERVER-ADDRESS"
+    log(f"Sandesh relay listening on port {args.port}.")
+    log("Paste this link into Sandesh (Connections -> Relay) on each device:")
+    for k in keys:
+        log("  " + link(host, args.port, k, pin))
+    if not args.host:
+        log("(Run with --host <address> to put the real address in the link.)")
+    async with server:
+        await server.serve_forever()
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass

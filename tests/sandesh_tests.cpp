@@ -1,6 +1,10 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
+#include <QJsonDocument>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QStandardPaths>
 #include <QRandomGenerator>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -506,6 +510,45 @@ private slots:
         Translator translator(dir.path() + "/language", dir.path());
         QCOMPARE(translator.translate("Main", "%n files", nullptr, 21), QString("%n файл"));
         QCOMPARE(translator.translate("Main", "%n files", nullptr, 25), QString("%n файлов"));
+    }
+
+    // --- Through a relay, with no other way to reach each other
+
+    void reachesThroughRelay() {
+        const QString script = QFileInfo(QStringLiteral(__FILE__)).dir().filePath("../relay/sandesh-relay");
+        if (QStandardPaths::findExecutable("python3").isEmpty() || QStandardPaths::findExecutable("openssl").isEmpty())
+            QSKIP("needs python3 and openssl");
+        QTemporaryDir relayData, a, b, downloads;
+        const quint16 port = quint16(40000 + QRandomGenerator::global()->bounded(20000));
+        QProcess relay;
+        relay.start("python3", {script, "--port", QString::number(port), "--data", relayData.path(), "--host", "127.0.0.1"});
+        QString output;
+        auto link = [&] {
+            output += QString::fromUtf8(relay.readAllStandardOutput());
+            return QRegularExpression("sandesh://\\S+").match(output).captured();
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(!link().isEmpty(), 15000);
+        for (const QString &dir : {a.path(), b.path()})
+            write(dir + "/connections.json", QJsonDocument(QJsonObject{{"lan", false}, {"tailscale", false}, {"relay", true}, {"relayLink", link()}}).toJson());
+        auto options = [&](const QString &dir) {
+            Backend::Options o;
+            o.dataDirectory = dir;
+            o.downloadDirectory = downloads.path();
+            o.ports = {0};
+            o.notifications = false;
+            o.discovery = false;
+            return o;
+        };
+        Backend alice(options(a.path())), bob(options(b.path()));
+        QVERIFY(alice.start() && bob.start());
+        QVERIFY(alice.setName("Alice") && bob.setName("Bob"));
+        QTRY_VERIFY_WITH_TIMEOUT(alice.peerModel()->isOnline(bob.id()), 15000);
+        alice.selectPeer(bob.id());
+        alice.sendText("hello through the relay");
+        QTRY_COMPARE_WITH_TIMEOUT(bob.peerModel()->find(alice.id())->unread, 1, 15000);
+        QCOMPARE(bob.peerModel()->find(alice.id())->lastText, QString("hello through the relay"));
+        relay.kill();
+        relay.waitForFinished();
     }
 };
 

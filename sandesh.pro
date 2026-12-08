@@ -5,7 +5,7 @@ TARGET = sandesh
 TEMPLATE = app
 
 APP_ID = io.github.priyanshu643.Sandesh
-VERSION = 0.3.0
+VERSION = 0.4.0
 DEFINES += SANDESH_APP_ID=\\\"$$APP_ID\\\" SANDESH_VERSION=\\\"$$VERSION\\\"
 
 # Keys and certificates are made with OpenSSL's library, which Qt's TLS
@@ -19,10 +19,12 @@ PKGCONFIG += wayland-client libpulse-simple
 SOURCES += src/wayland/wlr-screencopy-unstable-v1.c src/wayland/wlr-virtual-pointer-unstable-v1.c
 
 HEADERS += \
+    src/api.h \
     src/attach.h \
     src/backend.h \
     src/background.h \
     src/call.h \
+    src/connections.h \
     src/discovery.h \
     src/filepicker.h \
     src/format.h \
@@ -33,6 +35,7 @@ HEADERS += \
     src/notifier.h \
     src/portalfilepicker.h \
     src/protocol.h \
+    src/relay.h \
     src/remote.h \
     src/screengrab.h \
     src/speedmeter.h \
@@ -46,10 +49,12 @@ HEADERS += \
 
 SOURCES += \
     src/main.cpp \
+    src/api.cpp \
     src/attach.cpp \
     src/backend.cpp \
     src/background.cpp \
     src/call.cpp \
+    src/connections.cpp \
     src/discovery.cpp \
     src/format.cpp \
     src/identity.cpp \
@@ -59,6 +64,7 @@ SOURCES += \
     src/notifier.cpp \
     src/portalfilepicker.cpp \
     src/protocol.cpp \
+    src/relay.cpp \
     src/remote.cpp \
     src/screengrab.cpp \
     src/store.cpp \
@@ -83,4 +89,8 @@ icon.files = data/icons/$${APP_ID}.svg
 icon.path = $$PREFIX/share/icons/hicolor/scalable/apps
 license.files = LICENSE
 license.path = $$PREFIX/share/licenses/sandesh
-INSTALLS += target desktop metainfo icon license
+# The relay server, for reaching people on other networks (relay/).
+relay.files = relay/sandesh-relay
+relay.path = $$PREFIX/bin
+relay.CONFIG += executable
+INSTALLS += target desktop metainfo icon license relay

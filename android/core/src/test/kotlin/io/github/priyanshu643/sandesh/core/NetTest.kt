@@ -215,6 +215,44 @@ class NetTest {
     }
 
     @Test
+    fun reachesThroughRelay() {
+        val script = File("../../relay/sandesh-relay").canonicalFile
+        val python = listOf("/usr/bin/python3", "/usr/local/bin/python3").firstOrNull { File(it).canExecute() }
+        if (!script.isFile || python == null) return
+        val port = 40000 + Random.nextInt(20000)
+        val relay = ProcessBuilder(python, script.path, "--port", port.toString(), "--data", File(temp, "relay").path, "--host", "127.0.0.1")
+            .redirectErrorStream(true).start()
+        try {
+            val output = relay.inputStream.bufferedReader()
+            var link: String? = null
+            val deadline = System.currentTimeMillis() + 15_000
+            while (link == null && System.currentTimeMillis() < deadline) {
+                val line = output.readLine() ?: break
+                link = Regex("sandesh://\\S+").find(line)?.value
+            }
+            val info = assertNotNull(Relay.Info.parse(assertNotNull(link)))
+            val (a, ra) = peer("Ana")
+            val (b, rb) = peer("Lavi")
+            a.configure(lan = false, tailscale = false, targets = emptyList(), relayInfo = info, relayOn = true)
+            b.configure(lan = false, tailscale = false, targets = emptyList(), relayInfo = info, relayOn = true)
+            assertEquals(b.identity.id, ra.next("seen", 15))
+            a.send(b.identity.id, json("t" to "msg", "id" to "r1", "text" to "through the relay"))
+            assertEquals("through the relay", (rb.next("received", 15) as JsonObject).str("text"))
+            assertEquals("r1", ra.next("delivered", 15))
+        } finally {
+            relay.destroy()
+        }
+    }
+
+    @Test
+    fun parsesRelayLinks() {
+        val pin = "ab".repeat(32)
+        assertEquals(Relay.Info("relay.example.com", 53400, "k/y+=", pin), Relay.Info.parse("sandesh://relay?host=relay.example.com&port=53400&key=k%2Fy%2B%3D&pin=$pin"))
+        assertNull(Relay.Info.parse("https://relay?host=x&port=1&key=k&pin=$pin"))
+        assertNull(Relay.Info.parse("sandesh://relay?host=x&port=1&key=k&pin=short"))
+    }
+
+    @Test
     fun lineBufferSplitsAndFrames() {
         val lines = LineBuffer()
         lines.append("{\"a\":1}\n{\"b\"".toByteArray())

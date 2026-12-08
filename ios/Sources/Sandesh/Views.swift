@@ -55,11 +55,11 @@ struct RootView: View {
             }
         }
         .animation(.spring(duration: 0.35), value: model.call.minimized)
-        .fullScreenCover(isPresented: Binding(get: { callShown || model.live.watching != nil },
-                                              set: { if !$0 { model.live.leave() } })) {
-            // A call (ringing or open) comes first; otherwise the stream.
+        .fullScreenCover(isPresented: Binding(get: { callShown || model.live.watching != nil || model.remote.state != "idle" },
+                                              set: { if !$0 { model.live.leave(); model.remote.end() } })) {
+            // A call (ringing or open) comes first; then someone's screen; then a stream.
             Group {
-                if callShown { CallView() } else { LiveView() }
+                if callShown { CallView() } else if model.remote.state != "idle" { RemoteView() } else { LiveView() }
             }
             .environment(model)
         }
@@ -67,6 +67,10 @@ struct RootView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(model.problem ?? "")
+        }
+        .alert(model.remote.message, isPresented: Binding(get: { !model.remote.message.isEmpty && model.remote.state == "idle" },
+                                                          set: { if !$0 { model.remote.message = "" } })) {
+            Button("OK", role: .cancel) {}
         }
     }
 }
@@ -394,7 +398,7 @@ struct AccountView: View {
                         Avatar(peer: Peer(id: model.myId, name: model.myName), size: 64)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(model.myName).font(.title2.bold())
-                            Text("\(model.online.count) on this network").font(.subheadline).foregroundStyle(.secondary)
+                            Text("\(model.online.count) online").font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
                     .padding(.vertical, 6)
@@ -409,6 +413,14 @@ struct AccountView: View {
                     }
                 }
                 Section {
+                    NavigationLink {
+                        ConnectionsView()
+                    } label: {
+                        LabeledContent("Connections", value: [model.lanOn ? "Local" : nil, model.tailscaleOn ? "Tailscale" : nil,
+                                                              model.relayOn ? "Relay" : nil].compactMap { $0 }.joined(separator: " · "))
+                    }
+                }
+                Section {
                     Toggle("Keep running in the background", isOn: Binding(get: { model.keepAwake }, set: { model.setKeepAwake($0) }))
                 } footer: {
                     Text("So messages, files and calls still reach you after you leave Sandesh. It plays silence to stay awake, which uses some battery.")
@@ -420,7 +432,7 @@ struct AccountView: View {
                         if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) }
                     }
                 } footer: {
-                    Text("Your chats stay on this phone. Sandesh talks to people directly over Wi‑Fi, encrypted, and never through the internet; it only asks GitHub whether a new version is out.")
+                    Text("Your chats stay on this phone. Sandesh talks to people directly, or through your own relay if you set one up, always encrypted end to end. It also asks GitHub whether a new version is out.")
                 }
                 Section("About") {
                     LabeledContent("Version", value: Updates.current)

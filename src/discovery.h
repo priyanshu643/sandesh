@@ -22,6 +22,16 @@ public:
     void setTcpPort(quint16 port);
     void announce();
 
+    // Which ways to find people: broadcasts on the local network, Tailscale
+    // (100.64.0.0/10), and addresses to probe directly every two seconds
+    // (Tailscale peers and addresses typed in by hand). Anything heard from
+    // a way that's off is ignored, unless it's one of the direct addresses.
+    void setLan(bool on);
+    void setTailscale(bool on);
+    void setTargets(const QList<QHostAddress> &targets);
+    bool knows(const QString &id) const { return m_sightings.contains(id); }
+    static bool isTailnet(const QHostAddress &address);
+
 signals:
     void seen(const QString &id, const QString &name, const QHostAddress &address, quint16 port);
     void gone(const QString &id);
@@ -42,6 +52,7 @@ private:
     void expire();
     QByteArray packet(const QString &type) const;
     void broadcast(const QByteArray &packet);
+    bool allowed(const QHostAddress &address) const;
 
     QString m_id;
     QString m_name;
@@ -51,4 +62,7 @@ private:
     QTimer m_beacon;
     QTimer m_expiry;
     QHash<QString, Sighting> m_sightings;
+    bool m_lan = true;
+    bool m_tailscale = true;
+    QList<QHostAddress> m_targets;
 };
